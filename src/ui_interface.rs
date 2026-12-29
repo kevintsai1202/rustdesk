@@ -238,7 +238,11 @@ pub fn is_option_fixed(key: &str) -> bool {
 
 #[inline]
 pub fn get_local_option(key: String) -> String {
-    crate::get_local_option(&key)
+    let val = crate::get_local_option(&key);
+    if (key == "ai-api-key" || key == "ai-groq-api-key") && !val.is_empty() {
+        return hbb_common::password_security::decrypt_str_or_original(&val, "00").0;
+    }
+    val
 }
 
 #[inline]
@@ -263,7 +267,12 @@ pub fn set_local_option(key: String, value: String) {
     if key == keys::OPTION_ALLOW_UNICODE_INPUT {
         crate::keyboard::client::set_unicode_input_enabled(value == "Y");
     }
-    LocalConfig::set_option(key.clone(), value);
+    let stored = if (key == "ai-api-key" || key == "ai-groq-api-key") && !value.is_empty() {
+        hbb_common::password_security::encrypt_str_or_original(&value, "00", value.len())
+    } else {
+        value
+    };
+    LocalConfig::set_option(key.clone(), stored);
 }
 
 /// Resolve relative avatar path (e.g. "/avatar/xxx") to absolute URL

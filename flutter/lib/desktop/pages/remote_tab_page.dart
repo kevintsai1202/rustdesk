@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/ai/ui/ai_remote_bridge.dart';
 import 'package:flutter_hbb/mcp/mcp_remote_window.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -115,7 +116,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   @override
   void initState() {
     super.initState();
-    mcpWindowActive.value = mainGetLocalBoolOptionSync(kOptionEnableMcpServer);
+    mcpWindowActive.value = mainGetLocalBoolOptionSync(kOptionEnableMcpServer) ||
+        mainGetLocalBoolOptionSync(kOptionEnableAiAgent);
 
     if (!_isScreenRectSet) {
       Future.delayed(Duration.zero, () {
@@ -566,6 +568,11 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       }
     } else if (call.method == kWindowEventSetFullscreen) {
       stateGlobal.setFullscreen(call.arguments == 'true');
+    } else if (call.method == kWindowEventAiState) {
+      AiRemoteBridge.instance.handleStateEvent(call.arguments);
+    } else if (call.method == kWindowEventAiApprove) {
+      returnValue = await AiRemoteBridge.instance
+          .handleApproveEvent(context, call.arguments);
     }
     _update_remote_count();
     return returnValue;

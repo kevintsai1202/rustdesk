@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter_hbb/ai/ui/ai_command_bar.dart';
 import 'package:flutter_hbb/mcp/mcp_remote_window.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 
@@ -1024,6 +1025,7 @@ class _RemotePageState extends State<RemotePage>
         valueListenable: mcpWindowActive,
         builder: (_, active, __) =>
             active ? AgentControlBanner(ffi: _ffi) : const Offstage()));
+    paints.add(AiCommandBar(ffi: _ffi));
     return Stack(
       children: paints,
     );

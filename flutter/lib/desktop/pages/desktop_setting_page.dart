@@ -14,6 +14,8 @@ import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/page_body.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/ai/ui/ai_mcp_install_dialog.dart';
+import 'package:flutter_hbb/ai/ui/ai_settings_section.dart';
 import 'package:flutter_hbb/mcp/mcp_manager.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -432,6 +434,7 @@ class _GeneralState extends State<_General> {
         if (!isWeb) WaylandCard(),
         other(),
         if (showMcpServer) mcpServer(),
+        if (showMcpServer) const AiSettingsSection(),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
@@ -749,6 +752,15 @@ class _GeneralState extends State<_General> {
       ),
       if (mainGetLocalBoolOptionSync(kOptionEnableMcpServer))
         const _McpConnectionInfo(),
+      if (mainGetLocalBoolOptionSync(kOptionEnableMcpServer))
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showAiMcpInstallDialog(context),
+            icon: const Icon(Icons.extension, size: 16),
+            label: const Text('管理 AI Agent 整合（自動安裝 MCP）'),
+          ),
+        ),
     ]);
   }
 

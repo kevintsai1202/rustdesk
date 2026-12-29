@@ -13,6 +13,8 @@ import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
+import 'package:flutter_hbb/ai/ai_host.dart';
+import 'package:flutter_hbb/ai/ui/ai_mcp_install_dialog.dart';
 import 'package:flutter_hbb/mcp/mcp_manager.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -717,6 +719,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybePromptAiMcpInstall(context);
+    });
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
@@ -834,6 +839,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           debugPrint(
               'Invalid MCP takeover arguments: expected session and grant IDs.');
         }
+      } else if (call.method == kWindowEventAiRun) {
+        return AiHostManager.instance
+            .handleRunCall(call.arguments, fromWindowId);
+      } else if (call.method == kWindowEventAiStop) {
+        await AiHostManager.instance.handleStopCall(call.arguments);
+      } else if (call.method == kWindowEventAiVoice) {
+        return AiHostManager.instance
+            .handleVoiceCall(call.arguments, fromWindowId);
       } else if (call.method == kWindowBumpMouse) {
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],

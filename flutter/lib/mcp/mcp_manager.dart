@@ -9,6 +9,7 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:flutter_hbb/ai/ai_host.dart';
 import 'mcp_backend.dart';
 import 'mcp_dispatcher.dart';
 import 'mcp_input.dart';
@@ -28,6 +29,9 @@ class McpServerManager {
   bool _listening = false;
 
   bool get running => _listening;
+
+  /// Shared backend used by both external MCP (`--mcp`) and built-in AI.
+  RustDeskMcpBackend? get backend => _backend;
 
   /// The entry an MCP client needs to start this RustDesk over stdio.
   Map<String, dynamic> clientConfig() => {
@@ -56,21 +60,28 @@ class McpServerManager {
       });
 
   Future<void> _sync() async {
-    final enabled = mainGetLocalBoolOptionSync(kOptionEnableMcpServer) &&
-        !bind.isIncomingOnly();
-    if (!enabled) {
+    final incomingOnly = bind.isIncomingOnly();
+    final mcpEnabled =
+        mainGetLocalBoolOptionSync(kOptionEnableMcpServer) && !incomingOnly;
+    final aiEnabled =
+        mainGetLocalBoolOptionSync(kOptionEnableAiAgent) && !incomingOnly;
+    if (!mcpEnabled && !aiEnabled) {
       await _stop();
       return;
     }
+    _backend ??= RustDeskMcpBackend(approveConnect: _askUser);
+    if (!mcpEnabled) {
+      await _stopMcpListener();
+      return;
+    }
     if (_dispatcher != null) return;
-    final backend = RustDeskMcpBackend(approveConnect: _askUser);
-    _backend = backend;
-    _dispatcher = McpDispatcher(backend);
+    _dispatcher = McpDispatcher(_backend!);
     platformFFI.registerEventHandler(
         _kMcpRequestEvent, _kMcpRequestEvent, _onRequest);
     final error = await bind.mainStartMcpServer();
     if (error.isNotEmpty) {
-      await _stop();
+      await _stopMcpListener();
+      if (!aiEnabled) await _stop();
       throw error;
     }
     _listening = true;
@@ -87,18 +98,25 @@ class McpServerManager {
 
   /// The user took a session back from the agent in its window.
   Future<void> onControlTakenOver(String sessionId, String grantId) async {
+    AiHostManager.instance.controller.onControlTakenOver(sessionId);
     await _backend?.takeOver(sessionId, grantId);
   }
 
-  Future<void> _stop() async {
+  Future<void> _stopMcpListener() async {
     if (_dispatcher == null) return;
-    final backend = _backend;
     _dispatcher = null;
-    _backend = null;
     _listening = false;
     platformFFI.unregisterEventHandler(_kMcpRequestEvent, _kMcpRequestEvent);
+    await bind.mainStopMcpServer();
+  }
+
+  Future<void> _stop() async {
+    AiHostManager.instance.controller.stopAll();
+    if (_dispatcher == null && _backend == null) return;
+    final backend = _backend;
+    _backend = null;
     try {
-      await bind.mainStopMcpServer();
+      await _stopMcpListener();
     } finally {
       await backend?.stop();
     }
