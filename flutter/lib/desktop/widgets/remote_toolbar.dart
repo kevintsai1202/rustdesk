@@ -3024,7 +3024,13 @@ class _AiMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _IconMenuButton(
-      icon: const Icon(Icons.auto_awesome, size: 16, color: Colors.white),
+      icon: SizedBox(
+        width: _ToolbarTheme.buttonSize,
+        height: _ToolbarTheme.buttonSize,
+        child: const Center(
+          child: Icon(Icons.auto_awesome, size: 16, color: Colors.white),
+        ),
+      ),
       tooltip: 'AI 控制',
       onPressed: () =>
           AiRemoteBridge.instance.toggleBar(ffi.sessionId.toString()),

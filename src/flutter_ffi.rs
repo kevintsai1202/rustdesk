@@ -1455,6 +1455,28 @@ pub fn main_mcp_reply(client: i32, body: String) {
     let _ = (client, body);
 }
 
+/// 開始以原生音訊後端（Windows WASAPI / macOS CoreAudio）錄製本機麥克風；空字串表示成功
+pub fn main_ai_voice_start() -> String {
+    #[cfg(any(windows, target_os = "macos"))]
+    return crate::ai_voice::start();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    "Native AI voice capture is not supported on this platform.".into()
+}
+
+/// 停止錄音並回傳 `OK:<base64_wav>` 或 `ERR:<錯誤訊息>`
+pub fn main_ai_voice_stop() -> String {
+    #[cfg(any(windows, target_os = "macos"))]
+    return crate::ai_voice::stop();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    "ERR:Native AI voice capture is not supported on this platform.".into()
+}
+
+/// 取消進行中的 AI 語音錄音並釋放麥克風裝置
+pub fn main_ai_voice_cancel() {
+    #[cfg(any(windows, target_os = "macos"))]
+    crate::ai_voice::cancel();
+}
+
 pub fn main_get_use_texture_render() -> SyncReturn<bool> {
     SyncReturn(use_texture_render())
 }

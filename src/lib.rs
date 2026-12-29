@@ -45,6 +45,8 @@ pub mod flutter_ffi;
 mod flutter_mcp;
 #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
 mod mcp_stdio;
+#[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+mod ai_voice;
 use common::*;
 mod auth_2fa;
 mod trusted_devices;

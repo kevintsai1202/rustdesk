@@ -361,8 +361,9 @@ void main() {
       },
     );
 
-    final wav = _minimalWav();
+    final wav = buildPcm16MonoWav(Uint8List(64), sampleRate: 16000);
     expect(isValidWavBytes(wav), isTrue);
+    expect(wav.length, 44 + 64);
     expect(isValidWavBytes(Uint8List(10)), isFalse);
 
     final res = await controller.startVoiceTask(

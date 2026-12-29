@@ -1,5 +1,8 @@
-// 遠端桌面視窗懸浮 AI 指令列（文字／語音收音、即時狀態、紅色 Stop 按鈕、Ctrl+Shift+Space 切換）
+// 遠端桌面視窗懸浮 AI 指令列（文字／語音收音、即時狀態、紅色 Stop 按鈕、可自訂快捷鍵切換）
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +13,54 @@ import 'package:flutter_hbb/models/platform_model.dart';
 
 import '../ai_voice_recorder.dart';
 import 'ai_remote_bridge.dart';
+
+/// 優先走 Rust 原生 cpal（Windows WASAPI / macOS CoreAudio 共享模式），Linux 回退至 arecord
+class _NativeOrDesktopVoiceRecorder implements AiVoiceRecorder {
+  final DesktopAiVoiceRecorder _fallback = DesktopAiVoiceRecorder();
+  bool _recording = false;
+
+  bool get _useNative => Platform.isWindows || Platform.isMacOS;
+
+  @override
+  bool get isRecording => _useNative ? _recording : _fallback.isRecording;
+
+  @override
+  Future<void> start() async {
+    if (!_useNative) {
+      await _fallback.start();
+      return;
+    }
+    final err = await bind.mainAiVoiceStart();
+    if (err.isNotEmpty) {
+      throw StateError(err);
+    }
+    _recording = true;
+  }
+
+  @override
+  Future<Uint8List> stop() async {
+    if (!_useNative) {
+      return _fallback.stop();
+    }
+    _recording = false;
+    final res = await bind.mainAiVoiceStop();
+    if (res.startsWith('OK:')) {
+      return base64Decode(res.substring(3));
+    }
+    final msg = res.startsWith('ERR:') ? res.substring(4) : res;
+    throw StateError(msg.isEmpty ? 'Failed to capture microphone audio.' : msg);
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_useNative) {
+      await _fallback.cancel();
+      return;
+    }
+    _recording = false;
+    await bind.mainAiVoiceCancel();
+  }
+}
 
 /// 掛載於 RemotePage 的懸浮 AI 指令列，僅在啟用 `enable-ai-agent` 時顯示
 class AiCommandBar extends StatefulWidget {
@@ -28,8 +79,9 @@ class _AiCommandBarState extends State<AiCommandBar> {
   /// 指令輸入框焦點（展開時自動聚焦）
   final FocusNode _focusNode = FocusNode();
 
-  /// 桌面端麥克風錄音器
-  final DesktopAiVoiceRecorder _recorder = DesktopAiVoiceRecorder();
+  /// 麥克風錄音器（Windows / macOS 使用原生 WASAPI / CoreAudio，Linux 使用 arecord）
+  final _NativeOrDesktopVoiceRecorder _recorder =
+      _NativeOrDesktopVoiceRecorder();
 
   /// 是否正在收音與已收音秒數計時器
   bool _recording = false;

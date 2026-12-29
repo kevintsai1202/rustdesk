@@ -980,6 +980,14 @@ class RustdeskImpl {
   Future<void> mainMcpReply(
       {required int client, required String body, dynamic hint}) async {}
 
+  Future<String> mainAiVoiceStart({dynamic hint}) async =>
+      'AI voice capture is only available on desktop';
+
+  Future<String> mainAiVoiceStop({dynamic hint}) async =>
+      'ERR:AI voice capture is only available on desktop';
+
+  Future<void> mainAiVoiceCancel({dynamic hint}) async {}
+
   // Do not return the real environment variables.
   // Use the global variable as the environment variable in web.
   String mainGetEnv({required String key, dynamic hint}) {

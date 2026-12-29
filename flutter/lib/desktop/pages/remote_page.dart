@@ -803,6 +803,7 @@ class _RemotePageState extends State<RemotePage>
                         ])
                       : remoteToolbar(context)),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
+              AiCommandBar(ffi: _ffi),
             ],
           ),
         ],
@@ -1030,7 +1031,6 @@ class _RemotePageState extends State<RemotePage>
         valueListenable: mcpWindowActive,
         builder: (_, active, __) =>
             active ? AgentControlBanner(ffi: _ffi) : const Offstage()));
-    paints.add(AiCommandBar(ffi: _ffi));
     return Stack(
       children: paints,
     );
