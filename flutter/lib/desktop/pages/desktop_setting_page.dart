@@ -434,7 +434,11 @@ class _GeneralState extends State<_General> {
         if (!isWeb) WaylandCard(),
         other(),
         if (showMcpServer) mcpServer(),
-        if (showMcpServer) const AiSettingsSection(),
+        if (showMcpServer)
+          _Card(
+            title: '內建 AI 控制（遠端視窗指令列）',
+            children: const [AiSettingsSection()],
+          ),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);

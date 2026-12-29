@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/model.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
 
 import '../ai_voice_recorder.dart';
 import 'ai_remote_bridge.dart';
@@ -27,9 +28,6 @@ class _AiCommandBarState extends State<AiCommandBar> {
   /// 指令輸入框焦點（展開時自動聚焦）
   final FocusNode _focusNode = FocusNode();
 
-  /// 指令列是否展開（預設收合為角落小按鈕，可按 Ctrl+Shift+Space 或點擊切換）
-  bool _expanded = false;
-
   /// 桌面端麥克風錄音器
   final DesktopAiVoiceRecorder _recorder = DesktopAiVoiceRecorder();
 
@@ -40,15 +38,22 @@ class _AiCommandBarState extends State<AiCommandBar> {
 
   String get _sessionId => widget.ffi.sessionId.toString();
 
+  ValueNotifier<bool> get _expandedNotifier =>
+      AiRemoteBridge.instance.barExpandedFor(_sessionId);
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+    _expandedNotifier.addListener(_onExpandedChanged);
+    _focusNode.addListener(_onFocusChanged);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    _expandedNotifier.removeListener(_onExpandedChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _recordTimer?.cancel();
     if (_recorder.isRecording) {
       unawaited(_recorder.cancel());
@@ -58,24 +63,63 @@ class _AiCommandBarState extends State<AiCommandBar> {
     super.dispose();
   }
 
-  /// 全域快捷鍵：Ctrl + Shift + Space 切換指令列顯示（避開中文輸入法常用的 Ctrl + Space）
-  bool _handleGlobalKey(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
-    if (event.logicalKey != LogicalKeyboardKey.space) return false;
-    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
-    final hasCtrl = pressed.contains(LogicalKeyboardKey.controlLeft) ||
-        pressed.contains(LogicalKeyboardKey.controlRight);
-    final hasShift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
-        pressed.contains(LogicalKeyboardKey.shiftRight);
-    if (!hasCtrl || !hasShift) return false;
-    if (!mainGetLocalBoolOptionSync(kOptionEnableAiAgent)) return false;
-    setState(() => _expanded = !_expanded);
-    if (_expanded) {
+  /// 輸入框取得焦點時，確保原生遠端鍵盤攔截已暫停
+  void _onFocusChanged() {
+    if (_focusNode.hasFocus) {
+      widget.ffi.inputModel.enterOrLeave(false);
+    }
+  }
+
+  /// 展開時釋放遠端鍵盤攔截並將焦點移入指令輸入框
+  void _onExpandedChanged() {
+    if (_expandedNotifier.value && mounted) {
+      widget.ffi.inputModel.enterOrLeave(false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focusNode.requestFocus();
       });
     }
+  }
+
+  /// 全域快捷鍵：依設定選項切換指令列顯示（預設 Ctrl+Alt+A，避免與 Claude 的 Ctrl+Shift+Space 衝突）
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final hotkey = _currentHotkeyId();
+    if (hotkey == 'none') return false;
+    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+    final hasCtrl = pressed.contains(LogicalKeyboardKey.controlLeft) ||
+        pressed.contains(LogicalKeyboardKey.controlRight);
+    final hasAlt = pressed.contains(LogicalKeyboardKey.altLeft) ||
+        pressed.contains(LogicalKeyboardKey.altRight);
+    final hasShift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
+        pressed.contains(LogicalKeyboardKey.shiftRight);
+    final matched = switch (hotkey) {
+      'ctrl+shift+k' =>
+        hasCtrl && hasShift && !hasAlt && event.logicalKey == LogicalKeyboardKey.keyK,
+      'alt+shift+a' =>
+        hasAlt && hasShift && !hasCtrl && event.logicalKey == LogicalKeyboardKey.keyA,
+      _ => // ctrl+alt+a（預設）
+        hasCtrl && hasAlt && !hasShift && event.logicalKey == LogicalKeyboardKey.keyA,
+    };
+    if (!matched) return false;
+    if (!mainGetLocalBoolOptionSync(kOptionEnableAiAgent)) return false;
+    AiRemoteBridge.instance.toggleBar(_sessionId);
     return true;
+  }
+
+  /// 讀取目前設定的快捷鍵識別碼
+  String _currentHotkeyId() {
+    final raw = bind.mainGetLocalOption(key: kOptionAiHotkey).trim();
+    return raw.isEmpty ? 'ctrl+alt+a' : raw;
+  }
+
+  /// 將快捷鍵識別碼轉成顯示用文字
+  String _hotkeyLabel() {
+    return switch (_currentHotkeyId()) {
+      'ctrl+shift+k' => 'Ctrl+Shift+K',
+      'alt+shift+a' => 'Alt+Shift+A',
+      'none' => '已停用熱鍵',
+      _ => 'Ctrl+Alt+A',
+    };
   }
 
   /// 送出自然語言指令至主視窗執行
@@ -153,28 +197,26 @@ class _AiCommandBarState extends State<AiCommandBar> {
       return const Offstage();
     }
     final stateNotifier = AiRemoteBridge.instance.stateFor(_sessionId);
-    return ValueListenableBuilder<AiUiState>(
-      valueListenable: stateNotifier,
-      builder: (context, state, _) {
-        if (!_expanded && !state.running) {
-          return Positioned(
-            bottom: 16,
-            right: 16,
-            child: Tooltip(
-              message: 'AI Command (Ctrl+Shift+Space)',
-              child: FloatingActionButton.small(
-                heroTag: 'ai-cmd-$_sessionId',
-                onPressed: () {
-                  setState(() => _expanded = true);
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _focusNode.requestFocus();
-                  });
-                },
-                child: const Icon(Icons.auto_awesome, size: 18),
+    return ValueListenableBuilder<bool>(
+      valueListenable: _expandedNotifier,
+      builder: (context, expanded, _) => ValueListenableBuilder<AiUiState>(
+        valueListenable: stateNotifier,
+        builder: (context, state, _) {
+          if (!expanded && !state.running) {
+            return Positioned(
+              bottom: 16,
+              right: 16,
+              child: Tooltip(
+                message: '開啟 AI 指令列 (${_hotkeyLabel()})',
+                child: FloatingActionButton.extended(
+                  heroTag: 'ai-cmd-$_sessionId',
+                  onPressed: () => _expandedNotifier.value = true,
+                  icon: const Icon(Icons.auto_awesome, size: 18),
+                  label: const Text('AI 指令'),
+                ),
               ),
-            ),
-          );
-        }
+            );
+          }
 
         return Positioned(
           bottom: 16,
@@ -241,9 +283,9 @@ class _AiCommandBarState extends State<AiCommandBar> {
                             onPressed: _recording ? null : _submit,
                           ),
                         IconButton(
-                          tooltip: 'Hide (Ctrl+Shift+Space)',
+                          tooltip: '隱藏 (${_hotkeyLabel()})',
                           icon: const Icon(Icons.close, size: 18),
-                          onPressed: () => setState(() => _expanded = false),
+                          onPressed: () => _expandedNotifier.value = false,
                         ),
                       ],
                     ),
@@ -275,6 +317,7 @@ class _AiCommandBarState extends State<AiCommandBar> {
           ),
         );
       },
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/ai/ui/ai_remote_bridge.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/display.dart';
@@ -856,6 +857,11 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
+    if (!isWeb &&
+        widget.ffi.connType == ConnType.defaultConn &&
+        mainGetLocalBoolOptionSync(kOptionEnableAiAgent)) {
+      toolbarItems.add(_AiMenu(ffi: widget.ffi));
+    }
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
     final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
     // innerAxis: how the toolbar icons themselves flow.
@@ -3006,6 +3012,24 @@ class _RecordMenu extends StatelessWidget {
       hoverColor: recordingModel.start
           ? _ToolbarTheme.hoverRedColor
           : _ToolbarTheme.hoverBlueColor,
+    );
+  }
+}
+
+/// 遠端桌面頂部工具列的 AI 指令列切換按鈕（免記熱鍵即可點擊開啟）
+class _AiMenu extends StatelessWidget {
+  final FFI ffi;
+  const _AiMenu({Key? key, required this.ffi}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return _IconMenuButton(
+      icon: const Icon(Icons.auto_awesome, size: 16, color: Colors.white),
+      tooltip: 'AI 控制',
+      onPressed: () =>
+          AiRemoteBridge.instance.toggleBar(ffi.sessionId.toString()),
+      color: _ToolbarTheme.blueColor,
+      hoverColor: _ToolbarTheme.hoverBlueColor,
     );
   }
 }

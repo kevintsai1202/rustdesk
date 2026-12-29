@@ -21,6 +21,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
   late String _reviewMode;
   late String _sttMode;
   late String _sttLanguage;
+  late String _hotkey;
   late final TextEditingController _baseUrlCtrl;
   late final TextEditingController _modelCtrl;
   late final TextEditingController _apiKeyCtrl;
@@ -44,6 +45,8 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
     final savedSttLang =
         bind.mainGetLocalOption(key: kOptionAiSttLanguage).trim();
     _sttLanguage = savedSttLang.isEmpty ? 'auto' : savedSttLang;
+    final savedHotkey = bind.mainGetLocalOption(key: kOptionAiHotkey).trim();
+    _hotkey = savedHotkey.isEmpty ? 'ctrl+alt+a' : savedHotkey;
 
     final preset = _findPreset(_providerId);
     final savedBaseUrl = bind.mainGetLocalOption(key: kOptionAiBaseUrl).trim();
@@ -133,6 +136,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
         key: kOptionAiGroqKey, value: _groqKeyCtrl.text.trim());
     await bind.mainSetLocalOption(
         key: kOptionAiSttLanguage, value: _sttLanguage);
+    await bind.mainSetLocalOption(key: kOptionAiHotkey, value: _hotkey);
     showToast('AI 與語音設定已儲存');
   }
 
@@ -144,29 +148,16 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Theme.of(context).dividerColor.withOpacity(0.4),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '內建 AI 控制（遠端視窗指令列）',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 6),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('啟用內建 AI 指令列（Ctrl+Shift+Space）'),
+            title: const Text('啟用內建 AI 指令列'),
             subtitle: const Text(
-              '啟用後可直接在遠端桌面視窗輸入指令控制遠端；遠端畫面截圖將傳送至下方所選模型服務。',
+              '啟用後可透過遠端工具列按鈕、右下角按鈕或快捷鍵操控遠端；遠端畫面截圖將傳送至下方所選模型服務。',
               style: TextStyle(fontSize: 12),
             ),
             value: _enabled,
@@ -244,6 +235,42 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
                             setState(() => _obscureKey = !_obscureKey),
                       ),
                     ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const SizedBox(width: 110, child: Text('指令列熱鍵')),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _hotkey,
+                    isDense: true,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'ctrl+alt+a',
+                        child: Text('Ctrl + Alt + A（預設）'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'ctrl+shift+k',
+                        child: Text('Ctrl + Shift + K'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'alt+shift+a',
+                        child: Text('Alt + Shift + A'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'none',
+                        child: Text('停用熱鍵（僅點按鈕開啟）'),
+                      ),
+                    ],
+                    onChanged: (v) async {
+                      if (v == null) return;
+                      setState(() => _hotkey = v);
+                      await bind.mainSetLocalOption(
+                          key: kOptionAiHotkey, value: v);
+                    },
                   ),
                 ),
               ],

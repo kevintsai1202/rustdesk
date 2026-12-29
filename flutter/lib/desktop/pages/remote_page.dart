@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_hbb/ai/ui/ai_command_bar.dart';
+import 'package:flutter_hbb/ai/ui/ai_remote_bridge.dart';
 import 'package:flutter_hbb/mcp/mcp_remote_window.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 
@@ -294,7 +295,9 @@ class _RemotePageState extends State<RemotePage>
   // Every Windows requestFocus() must pass this, or a blocking dialog or an
   // inactive tab could hand remote input to this page.
   bool get _windowsCanFocusRemoteInput =>
-      _isSelectedTab && _blockableOverlayState.middleBlocked.isFalse;
+      _isSelectedTab &&
+      _blockableOverlayState.middleBlocked.isFalse &&
+      !AiRemoteBridge.instance.isBarOpen(_ffi.sessionId.toString());
 
   bool get _isMacOSKeyboardContextActive {
     return stateGlobal.isFocused.value && !_isWindowBlur && _isSelectedTab;
@@ -956,7 +959,9 @@ class _RemotePageState extends State<RemotePage>
           stateGlobal.getInputSource(force: true);
           _syncMacOSKeyboardGrab(
               reassert: !isInputSourceFlutter, allowInactiveLifecycle: true);
-        } else if (!_rawKeyFocusNode.hasFocus) {
+        } else if (!AiRemoteBridge.instance
+                .isBarOpen(_ffi.sessionId.toString()) &&
+            !_rawKeyFocusNode.hasFocus) {
           _rawKeyFocusNode.requestFocus();
         }
       },

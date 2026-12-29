@@ -74,9 +74,11 @@ class DesktopAiVoiceRecorder implements AiVoiceRecorder {
       _mciAlias = alias;
       _mciExec('open new type waveaudio alias $alias');
       try {
-        _mciExec(
-          'set $alias time format ms bitspersample 16 channels 1 samplespersec 16000 alignment 2 bytespersec 32000',
-        );
+        // Windows MCI 需逐項設定，且不可手動指定 bytespersec（由系統自動計算，否則回傳 MCI error 282/322）
+        _mciExec('set $alias bitspersample 16');
+        _mciExec('set $alias channels 1');
+        _mciExec('set $alias samplespersec 16000');
+        _mciExec('set $alias alignment 2');
         _mciExec('record $alias');
       } catch (e) {
         _mciExecIgnore('close $alias');

@@ -40,13 +40,30 @@ class AiRemoteBridge {
   /// 依 sessionId 儲存對應的狀態通知器，讓不同分頁互不干擾
   final Map<String, ValueNotifier<AiUiState>> _states = {};
 
+  /// 依 sessionId 儲存指令列展開狀態，供頂部工具列按鈕、右下角按鈕與快捷鍵同步切換
+  final Map<String, ValueNotifier<bool>> _barExpanded = {};
+
   /// 取得指定工作階段的狀態通知器（不存在時自動建立初始狀態）
   ValueNotifier<AiUiState> stateFor(String sessionId) =>
       _states.putIfAbsent(sessionId, () => ValueNotifier(const AiUiState()));
 
+  /// 取得指定工作階段的指令列展開狀態通知器
+  ValueNotifier<bool> barExpandedFor(String sessionId) =>
+      _barExpanded.putIfAbsent(sessionId, () => ValueNotifier(false));
+
+  /// 指定工作階段的 AI 指令列目前是否展開（用於暫停遠端鍵盤搶焦）
+  bool isBarOpen(String sessionId) => _barExpanded[sessionId]?.value == true;
+
+  /// 切換指定工作階段的 AI 指令列展開／收合
+  void toggleBar(String sessionId) {
+    final notifier = barExpandedFor(sessionId);
+    notifier.value = !notifier.value;
+  }
+
   /// 移除已關閉分頁的狀態通知器，避免記憶體殘留
   void disposeSession(String sessionId) {
     _states.remove(sessionId)?.dispose();
+    _barExpanded.remove(sessionId)?.dispose();
   }
 
   /// 處理主視窗透過 DesktopMultiWindow 推播的 `kWindowEventAiState`

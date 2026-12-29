@@ -119,6 +119,7 @@ const String kOptionAiSttMode = "ai-stt-mode";
 const String kOptionAiSttLocalUrl = "ai-stt-local-url";
 const String kOptionAiGroqKey = "ai-groq-api-key";
 const String kOptionAiSttLanguage = "ai-stt-language";
+const String kOptionAiHotkey = "ai-hotkey";
 const String kOptionAiMcpPromptSig = "ai-mcp-prompt-sig";
 const String kOptionWhitelist = "whitelist";
 const String kOptionIpBlacklist = "ip-blacklist";
