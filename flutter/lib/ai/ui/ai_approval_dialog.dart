@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/mcp/mcp_utils.dart';
 
 /// 顯示高風險 AI 操作審批對話框；回傳 true 表示允許執行，false 表示拒絕或逾時
@@ -11,7 +12,8 @@ Future<bool> showAiApprovalDialog(
   BuildContext context,
   Map<String, dynamic> payload,
 ) async {
-  final summary = payload['summary'] as String? ?? 'AI 請求執行敏感操作';
+  final summary =
+      payload['summary'] as String? ?? translate('AI requests a sensitive action');
   final rawSteps =
       (payload['steps'] as List? ?? const []).whereType<Map>().toList();
   final b64 = payload['screenshot_b64'] as String? ?? '';
@@ -119,9 +121,9 @@ class _AiApprovalDialogBodyState extends State<_AiApprovalDialogBody> {
     }
     if (step['text'] is String && (step['text'] as String).isNotEmpty) {
       final visible = (step['text'] as String)
-          .replaceAll('\r\n', ' [Enter/換行] ')
-          .replaceAll('\n', ' [Enter/換行] ')
-          .replaceAll('\r', ' [Enter/換行] ');
+          .replaceAll('\r\n', ' [Enter] ')
+          .replaceAll('\n', ' [Enter] ')
+          .replaceAll('\r', ' [Enter] ');
       parts.add('"$visible"');
     }
     return parts.join(' ');
@@ -137,11 +139,11 @@ class _AiApprovalDialogBodyState extends State<_AiApprovalDialogBody> {
       child: Focus(
         autofocus: true,
         child: AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.shield_outlined, color: Colors.orange),
-              SizedBox(width: 8),
-              Text('AI 高風險操作確認'),
+              const Icon(Icons.shield_outlined, color: Colors.orange),
+              const SizedBox(width: 8),
+              Text(translate('Confirm high-risk AI action')),
             ],
           ),
           content: SizedBox(
@@ -219,7 +221,7 @@ class _AiApprovalDialogBodyState extends State<_AiApprovalDialogBody> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('拒絕 (Esc)'),
+              child: Text(translate('Deny (Esc)')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -232,7 +234,8 @@ class _AiApprovalDialogBodyState extends State<_AiApprovalDialogBody> {
                       Navigator.of(context).pop(true);
                     }
                   : null,
-              child: Text(_canAllow ? '允許執行' : '請先確認…'),
+              child: Text(
+                  translate(_canAllow ? 'Allow action' : 'Please review…')),
             ),
           ],
         ),

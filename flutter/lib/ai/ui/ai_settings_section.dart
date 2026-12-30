@@ -158,7 +158,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
     await bind.mainSetLocalOption(
         key: kOptionAiSttLanguage, value: _sttLanguage);
     await bind.mainSetLocalOption(key: kOptionAiHotkey, value: _hotkey);
-    showToast('AI 與語音設定已儲存');
+    showToast(translate('AI settings saved'));
   }
 
   /// 儲存高風險動作審批層級
@@ -176,10 +176,10 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('啟用內建 AI 指令列'),
-            subtitle: const Text(
-              '啟用後可透過遠端工具列按鈕、右下角按鈕或快捷鍵操控遠端；遠端畫面截圖將傳送至下方所選模型服務。',
-              style: TextStyle(fontSize: 12),
+            title: Text(translate('Enable built-in AI command bar')),
+            subtitle: Text(
+              translate('ai-agent-enable-tip'),
+              style: const TextStyle(fontSize: 12),
             ),
             value: _enabled,
             onChanged: _toggleEnabled,
@@ -188,7 +188,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const Divider(height: 20),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('AI Provider')),
+                SizedBox(width: 130, child: Text(translate('AI provider'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _providerId,
@@ -196,8 +196,10 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
                     items: [
                       for (final p in kAiProviderPresets)
                         DropdownMenuItem(value: p.id, child: Text(p.label)),
-                      const DropdownMenuItem(
-                          value: 'custom', child: Text('Custom (OpenAI-compatible)')),
+                      DropdownMenuItem(
+                        value: 'custom',
+                        child: Text(translate('Custom (OpenAI-compatible)')),
+                      ),
                     ],
                     onChanged: (v) {
                       if (v != null) _selectProvider(v);
@@ -209,7 +211,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('Base URL')),
+                SizedBox(width: 130, child: Text(translate('Base URL'))),
                 Expanded(
                   child: TextField(
                     controller: _baseUrlCtrl,
@@ -224,7 +226,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('Model')),
+                SizedBox(width: 130, child: Text(translate('Model'))),
                 Expanded(
                   child: TextField(
                     controller: _modelCtrl,
@@ -239,14 +241,14 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('API Key')),
+                SizedBox(width: 130, child: Text(translate('API key'))),
                 Expanded(
                   child: TextField(
                     controller: _apiKeyCtrl,
                     obscureText: _obscureKey,
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: '本機 Ollama 可留空；雲端 API 金鑰將加密儲存',
+                      hintText: translate('ai-api-key-hint'),
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscureKey ? Icons.visibility : Icons.visibility_off,
@@ -263,27 +265,29 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('指令列熱鍵')),
+                SizedBox(
+                    width: 130, child: Text(translate('Command bar hotkey'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _hotkey,
                     isDense: true,
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'ctrl+alt+a',
-                        child: Text('Ctrl + Alt + A（預設）'),
+                        child: Text(translate('Ctrl + Alt + A (default)')),
                       ),
-                      DropdownMenuItem(
+                      const DropdownMenuItem(
                         value: 'ctrl+shift+k',
                         child: Text('Ctrl + Shift + K'),
                       ),
-                      DropdownMenuItem(
+                      const DropdownMenuItem(
                         value: 'alt+shift+a',
                         child: Text('Alt + Shift + A'),
                       ),
                       DropdownMenuItem(
                         value: 'none',
-                        child: Text('停用熱鍵（僅點按鈕開啟）'),
+                        child: Text(
+                            translate('Disable hotkey (open via button only)')),
                       ),
                     ],
                     onChanged: (v) async {
@@ -299,23 +303,27 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 12),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('高風險審批')),
+                SizedBox(
+                    width: 130, child: Text(translate('High-risk approval'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _reviewMode,
                     isDense: true,
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'matters',
-                        child: Text('僅高風險動作詢問（預設，推薦）'),
+                        child: Text(translate(
+                            'Ask on high-risk actions only (default, recommended)')),
                       ),
                       DropdownMenuItem(
                         value: 'all',
-                        child: Text('每批動作皆詢問（最嚴格）'),
+                        child: Text(translate(
+                            'Ask on every action batch (strictest)')),
                       ),
                       DropdownMenuItem(
                         value: 'never',
-                        child: Text('永不詢問（高風險，請謹慎使用）'),
+                        child: Text(translate(
+                            'Never ask (high risk, use with caution)')),
                       ),
                     ],
                     onChanged: (v) {
@@ -334,25 +342,38 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: Colors.redAccent.withOpacity(0.5)),
                 ),
-                child: const Text(
-                  '警告：選擇「永不詢問」後，AI 將在未經確認下直接執行 Enter、刪除、快捷鍵等敏感操作。',
-                  style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                child: Text(
+                  translate('ai-review-never-warning'),
+                  style: const TextStyle(fontSize: 12, color: Colors.redAccent),
                 ),
               ),
             ],
             const SizedBox(height: 12),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('單次最大輪數')),
+                SizedBox(
+                    width: 130, child: Text(translate('Max rounds per task'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _maxRounds,
                     isDense: true,
-                    items: const [
-                      DropdownMenuItem(value: '20', child: Text('20 輪（預設）')),
-                      DropdownMenuItem(value: '40', child: Text('40 輪')),
-                      DropdownMenuItem(value: '60', child: Text('60 輪')),
-                      DropdownMenuItem(value: '100', child: Text('100 輪')),
+                    items: [
+                      DropdownMenuItem(
+                        value: '20',
+                        child: Text(translate('20 rounds (default)')),
+                      ),
+                      DropdownMenuItem(
+                        value: '40',
+                        child: Text(translate('40 rounds')),
+                      ),
+                      DropdownMenuItem(
+                        value: '60',
+                        child: Text(translate('60 rounds')),
+                      ),
+                      DropdownMenuItem(
+                        value: '100',
+                        child: Text(translate('100 rounds')),
+                      ),
                     ],
                     onChanged: (v) async {
                       if (v == null) return;
@@ -367,10 +388,10 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 6),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('允許 AI 背景上網查資料'),
-              subtitle: const Text(
-                '遇到不熟的錯誤訊息或步驟時，AI 可在背景使用 DuckDuckGo 或自訂搜尋端點查詢，不干擾遠端畫面。',
-                style: TextStyle(fontSize: 12),
+              title: Text(translate('Allow background web search')),
+              subtitle: Text(
+                translate('ai-web-search-tip'),
+                style: const TextStyle(fontSize: 12),
               ),
               value: _enableWebSearch,
               onChanged: (v) async {
@@ -385,13 +406,16 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  const SizedBox(width: 110, child: Text('搜尋端點（選填）')),
+                  SizedBox(
+                    width: 130,
+                    child: Text(translate('Search endpoint (optional)')),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _webSearchUrlCtrl,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         isDense: true,
-                        hintText: '留空預設使用 DuckDuckGo；可填自架 SearXNG URL',
+                        hintText: translate('ai-web-search-url-hint'),
                       ),
                     ),
                   ),
@@ -399,26 +423,28 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
               ),
             ],
             const Divider(height: 22),
-            const Text(
-              '語音輸入（STT）',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            Text(
+              translate('Voice input (STT)'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('語音引擎')),
+                SizedBox(width: 130, child: Text(translate('Speech engine'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _sttMode,
                     isDense: true,
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'local',
-                        child: Text('本機 whisper-server（預設，錄音不出本機）'),
+                        child: Text(translate(
+                            'Local whisper-server (default, audio stays local)')),
                       ),
                       DropdownMenuItem(
                         value: 'groq',
-                        child: Text('Groq Whisper 雲端（whisper-large-v3-turbo）'),
+                        child: Text(translate(
+                            'Groq Whisper cloud (whisper-large-v3-turbo)')),
                       ),
                     ],
                     onChanged: (v) {
@@ -432,7 +458,8 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             if (_sttMode == 'local')
               Row(
                 children: [
-                  const SizedBox(width: 110, child: Text('本機端點')),
+                  SizedBox(
+                      width: 130, child: Text(translate('Local endpoint'))),
                   Expanded(
                     child: TextField(
                       controller: _sttUrlCtrl,
@@ -447,14 +474,14 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             else ...[
               Row(
                 children: [
-                  const SizedBox(width: 110, child: Text('Groq API Key')),
+                  SizedBox(width: 130, child: Text(translate('Groq API key'))),
                   Expanded(
                     child: TextField(
                       controller: _groqKeyCtrl,
                       obscureText: _obscureGroqKey,
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: 'gsk_...（將加密儲存，錄音將傳送至 Groq）',
+                        hintText: translate('ai-groq-key-hint'),
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscureGroqKey
@@ -474,15 +501,21 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 110, child: Text('辨識語言')),
+                SizedBox(
+                    width: 130, child: Text(translate('Speech language'))),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _sttLanguage,
                     isDense: true,
-                    items: const [
-                      DropdownMenuItem(value: 'auto', child: Text('自動偵測')),
-                      DropdownMenuItem(value: 'zh', child: Text('中文（zh）')),
-                      DropdownMenuItem(value: 'en', child: Text('English（en）')),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'auto',
+                        child: Text(translate('Auto-detect')),
+                      ),
+                      const DropdownMenuItem(
+                          value: 'zh', child: Text('中文 (zh)')),
+                      const DropdownMenuItem(
+                          value: 'en', child: Text('English (en)')),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => _sttLanguage = v);
@@ -497,7 +530,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
               child: ElevatedButton.icon(
                 onPressed: _saveConnectionFields,
                 icon: const Icon(Icons.save, size: 16),
-                label: const Text('儲存 AI 設定'),
+                label: Text(translate('Save AI settings')),
               ),
             ),
           ],

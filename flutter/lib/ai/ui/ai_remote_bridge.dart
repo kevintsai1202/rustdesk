@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/main.dart' show kWindowId;
 
@@ -289,7 +290,11 @@ class AiRemoteBridge {
       if (accepted) {
         appendHistory(
           sessionId,
-          AiChatEntry(role: 'user', text: '繼續執行（+$maxRounds 輪）'),
+          AiChatEntry(
+            role: 'user',
+            text: translate('Continue (+{} rounds)')
+                .replaceFirst('{}', '$maxRounds'),
+          ),
         );
       } else {
         final msg = error ?? 'Failed to continue AI task.';

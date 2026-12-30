@@ -299,5 +299,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", "Capture Unicode text sent by tools such as KeePassXC Auto-Type. Requires input source 1."),
         ("ip_blacklist_tip", "Blocked IPs and CIDR subnets are denied even if whitelisted."),
         ("mcp-server-tip", "Let MCP clients such as Claude control remote computers through RustDesk. The client starts RustDesk with --mcp; no network port is opened. Every connection and control request needs your approval."),
+        ("ai-mcp-no-agents-tip", "No supported AI agents were detected on this machine (Antigravity, Claude Code, Claude Desktop, Cursor, Codex, Windsurf)."),
+        ("ai-mcp-startup-tip", "The following AI agents do not have RustDesk MCP configured or have an outdated path. Select items to update (.bak backup created automatically):"),
+        ("ai-mcp-manage-tip", "Select AI agents to enable RustDesk MCP. Unchecking removes the rustdesk entry from that agent (.bak backup created automatically):"),
+        ("ai-agent-enable-tip", "Control remote desktops via the remote toolbar button, floating button, or hotkey. Remote screenshots are sent to the selected model provider below."),
+        ("ai-api-key-hint", "Optional for local Ollama; cloud API keys are stored encrypted"),
+        ("ai-review-never-warning", "Warning: with \"Never ask\", the AI can press Enter, delete files, or run shortcuts without confirmation."),
+        ("ai-web-search-tip", "When stuck on an unfamiliar error or procedure, the AI can search via DuckDuckGo or a custom endpoint in the background without touching the remote screen."),
+        ("ai-web-search-url-hint", "Leave empty for DuckDuckGo, or enter a self-hosted SearXNG URL"),
+        ("ai-groq-key-hint", "gsk_... (stored encrypted; audio is sent to Groq)"),
     ].iter().cloned().collect();
 }

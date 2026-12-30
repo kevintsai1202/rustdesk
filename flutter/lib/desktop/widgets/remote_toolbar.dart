@@ -3031,7 +3031,7 @@ class _AiMenu extends StatelessWidget {
           child: Icon(Icons.auto_awesome, size: 16, color: Colors.white),
         ),
       ),
-      tooltip: 'AI 控制',
+      tooltip: translate('AI control'),
       onPressed: () =>
           AiRemoteBridge.instance.toggleBar(ffi.sessionId.toString()),
       color: _ToolbarTheme.blueColor,

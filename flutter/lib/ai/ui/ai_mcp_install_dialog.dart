@@ -39,22 +39,20 @@ Future<void> showAiMcpInstallDialog(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) {
         return AlertDialog(
-          title: const Text('安裝 RustDesk MCP 到 AI Agent'),
+          title: Text(translate('Install RustDesk MCP to AI agents')),
           content: SizedBox(
             width: 520,
             child: detected.isEmpty
-                ? const Text(
-                    '本機目前未偵測到支援的 AI Agent（Antigravity、Claude Code、Claude Desktop、Cursor、Codex、Windsurf）。',
-                  )
+                ? Text(translate('ai-mcp-no-agents-tip'))
                 : SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          fromStartup
-                              ? '偵測到以下 AI Agent 尚未安裝或 MCP 路徑已過期，請勾選要寫入的項目（寫入前會自動備份 .bak）：'
-                              : '勾選要啟用 RustDesk MCP 的 AI Agent，取消勾選會移除該 Agent 中的 rustdesk 項目（寫入前自動備份 .bak）：',
+                          translate(fromStartup
+                              ? 'ai-mcp-startup-tip'
+                              : 'ai-mcp-manage-tip'),
                           style: const TextStyle(fontSize: 13),
                         ),
                         const SizedBox(height: 12),
@@ -92,12 +90,12 @@ Future<void> showAiMcpInstallDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(fromStartup ? '略過' : '取消'),
+              child: Text(translate(fromStartup ? 'Skip' : 'Cancel')),
             ),
             if (detected.isNotEmpty)
               ElevatedButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('套用設定'),
+                child: Text(translate('Apply')),
               ),
           ],
         );
@@ -118,10 +116,17 @@ Future<void> showAiMcpInstallDialog(
     );
     final failed = results.where((r) => !r.ok).toList();
     if (failed.isEmpty) {
-      showToast('已更新 ${results.length} 個 AI Agent 的 MCP 設定（請重載對應 Agent）');
+      showToast(
+        translate(
+          'Updated MCP config for {} AI agent(s) (restart the agent to reload)',
+        ).replaceFirst('{}', '${results.length}'),
+      );
     } else {
       showToast(
-        '部分寫入失敗：${failed.map((f) => "${f.agentName}(${f.message})").join(", ")}',
+        translate('Some updates failed: {}').replaceFirst(
+          '{}',
+          failed.map((f) => '${f.agentName}(${f.message})').join(', '),
+        ),
       );
     }
   } else if (fromStartup && initialSig.isNotEmpty) {
@@ -135,9 +140,9 @@ Future<void> showAiMcpInstallDialog(
 /// 依安裝狀態顯示對應顏色標籤
 Widget _statusBadge(AiAgentMcpStatus status) {
   final (label, color) = switch (status) {
-    AiAgentMcpStatus.installed => ('已安裝', Colors.green),
-    AiAgentMcpStatus.outdated => ('路徑過期', Colors.orange),
-    AiAgentMcpStatus.notInstalled => ('未安裝', Colors.grey),
+    AiAgentMcpStatus.installed => (translate('Installed'), Colors.green),
+    AiAgentMcpStatus.outdated => (translate('Outdated'), Colors.orange),
+    AiAgentMcpStatus.notInstalled => (translate('Not installed'), Colors.grey),
   };
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),

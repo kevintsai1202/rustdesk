@@ -436,7 +436,7 @@ class _GeneralState extends State<_General> {
         if (showMcpServer) mcpServer(),
         if (showMcpServer)
           _Card(
-            title: '內建 AI 控制（遠端視窗指令列）',
+            title: translate('Built-in AI control (remote command bar)'),
             children: const [AiSettingsSection()],
           ),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
@@ -762,7 +762,7 @@ class _GeneralState extends State<_General> {
           child: TextButton.icon(
             onPressed: () => showAiMcpInstallDialog(context),
             icon: const Icon(Icons.extension, size: 16),
-            label: const Text('管理 AI Agent 整合（自動安裝 MCP）'),
+            label: Text(translate('Manage AI agent integrations (auto-install MCP)')),
           ),
         ),
     ]);

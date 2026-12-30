@@ -200,7 +200,7 @@ class _AiCommandBarState extends State<AiCommandBar> {
     return switch (_currentHotkeyId()) {
       'ctrl+shift+k' => 'Ctrl+Shift+K',
       'alt+shift+a' => 'Alt+Shift+A',
-      'none' => '已停用熱鍵',
+      'none' => translate('Hotkey disabled'),
       _ => 'Ctrl+Alt+A',
     };
   }
@@ -376,7 +376,7 @@ class _AiCommandBarState extends State<AiCommandBar> {
           ),
           if (!isError)
             IconButton(
-              tooltip: '複製回覆',
+              tooltip: translate('Copy reply'),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -387,7 +387,7 @@ class _AiCommandBarState extends State<AiCommandBar> {
               ),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: entry.text));
-                showToast('已複製回覆內容');
+                showToast(translate('Copied'));
               },
             ),
         ],
@@ -411,12 +411,13 @@ class _AiCommandBarState extends State<AiCommandBar> {
               bottom: 16,
               right: 16,
               child: Tooltip(
-                message: '開啟 AI 指令列 (${_hotkeyLabel()})',
+                message: translate('Open AI command bar ({})')
+                    .replaceFirst('{}', _hotkeyLabel()),
                 child: FloatingActionButton.extended(
                   heroTag: 'ai-cmd-$_sessionId',
                   onPressed: () => _expandedNotifier.value = true,
                   icon: const Icon(Icons.auto_awesome, size: 18),
-                  label: const Text('AI 指令'),
+                  label: Text(translate('AI command')),
                 ),
               ),
             );
@@ -516,9 +517,10 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                         const Icon(Icons.auto_awesome,
                                             size: 16),
                                         const SizedBox(width: 6),
-                                        const Text(
-                                          'AI 遠端助理（可拖曳移動）',
-                                          style: TextStyle(
+                                        Text(
+                                          translate(
+                                              'AI remote assistant (drag to move)'),
+                                          style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -550,7 +552,8 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                             ),
                                           ),
                                         IconButton(
-                                          tooltip: '清空對話紀錄',
+                                          tooltip:
+                                              translate('Clear conversation'),
                                           visualDensity: VisualDensity.compact,
                                           icon: const Icon(
                                               Icons.delete_outline,
@@ -560,7 +563,9 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                               .clearHistory(_sessionId),
                                         ),
                                         IconButton(
-                                          tooltip: '隱藏 (${_hotkeyLabel()})',
+                                          tooltip: translate('Hide ({})')
+                                              .replaceFirst(
+                                                  '{}', _hotkeyLabel()),
                                           visualDensity: VisualDensity.compact,
                                           icon: const Icon(Icons.close,
                                               size: 18),
@@ -621,10 +626,12 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                       const Icon(Icons.pause_circle_outline,
                                           size: 16),
                                       const SizedBox(width: 6),
-                                      const Expanded(
+                                      Expanded(
                                         child: Text(
-                                          '已達單次最大輪數，可保留目前脈絡繼續執行',
-                                          style: TextStyle(fontSize: 12.5),
+                                          translate(
+                                              'Reached max rounds; continue with current context'),
+                                          style:
+                                              const TextStyle(fontSize: 12.5),
                                         ),
                                       ),
                                       ElevatedButton.icon(
@@ -632,7 +639,10 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                         icon: const Icon(Icons.play_arrow,
                                             size: 16),
                                         label: Text(
-                                            '繼續執行 (+${state.maxRounds} 輪)'),
+                                          translate('Continue (+{} rounds)')
+                                              .replaceFirst(
+                                                  '{}', '${state.maxRounds}'),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -654,8 +664,12 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                         style: const TextStyle(fontSize: 14),
                                         decoration: InputDecoration(
                                           hintText: _recording
-                                              ? '錄音中…（${_recordSeconds}s，再按一次麥克風送出）'
-                                              : '輸入 AI 指令（Enter 送出，完成後自動清空）',
+                                              ? translate(
+                                                      'Recording… ({}s, click mic again to send)')
+                                                  .replaceFirst(
+                                                      '{}', '$_recordSeconds')
+                                              : translate(
+                                                  'Enter AI command (Press Enter to send)'),
                                           isDense: true,
                                           contentPadding:
                                               const EdgeInsets.symmetric(
@@ -673,8 +687,9 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                     const SizedBox(width: 6),
                                     if (!state.running)
                                       IconButton(
-                                        tooltip:
-                                            _recording ? '停止錄音並送出' : '語音輸入',
+                                        tooltip: translate(_recording
+                                            ? 'Stop recording and send'
+                                            : 'Voice input'),
                                         icon: Icon(
                                           _recording
                                               ? Icons.mic
@@ -696,11 +711,11 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                         ),
                                         onPressed: _stop,
                                         icon: const Icon(Icons.stop, size: 16),
-                                        label: const Text('Stop'),
+                                        label: Text(translate('Stop')),
                                       )
                                     else
                                       IconButton(
-                                        tooltip: '送出指令',
+                                        tooltip: translate('Send command'),
                                         icon: const Icon(Icons.send_rounded,
                                             size: 20),
                                         onPressed: _recording ? null : _submit,
