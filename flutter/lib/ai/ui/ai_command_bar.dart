@@ -438,9 +438,11 @@ class _AiCommandBarState extends State<AiCommandBar> {
                 final defaultTop =
                     math.max(16.0, maxH - estimatedHeight - 24.0);
                 final left = (_panelPos?.dx ?? defaultLeft)
-                    .clamp(8.0, math.max(8.0, maxW - panelWidth - 8.0));
+                    .clamp(8.0, math.max(8.0, maxW - panelWidth - 8.0))
+                    .toDouble();
                 final top = (_panelPos?.dy ?? defaultTop)
-                    .clamp(8.0, math.max(8.0, maxH - 120.0));
+                    .clamp(8.0, math.max(8.0, maxH - 120.0))
+                    .toDouble();
 
                 return Stack(
                   children: [
@@ -478,15 +480,19 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                       final curLeft = _panelPos?.dx ?? left;
                                       final curTop = _panelPos?.dy ?? top;
                                       _panelPos = Offset(
-                                        (curLeft + details.delta.dx).clamp(
-                                          8.0,
-                                          math.max(
-                                              8.0, maxW - panelWidth - 8.0),
-                                        ),
-                                        (curTop + details.delta.dy).clamp(
-                                          8.0,
-                                          math.max(8.0, maxH - 120.0),
-                                        ),
+                                        (curLeft + details.delta.dx)
+                                            .clamp(
+                                              8.0,
+                                              math.max(
+                                                  8.0, maxW - panelWidth - 8.0),
+                                            )
+                                            .toDouble(),
+                                        (curTop + details.delta.dy)
+                                            .clamp(
+                                              8.0,
+                                              math.max(8.0, maxH - 120.0),
+                                            )
+                                            .toDouble(),
                                       );
                                     });
                                   },
