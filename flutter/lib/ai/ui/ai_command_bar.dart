@@ -14,20 +14,20 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import '../ai_voice_recorder.dart';
 import 'ai_remote_bridge.dart';
 
-/// 優先走 Rust 原生 cpal（Windows WASAPI / macOS CoreAudio 共享模式），Linux 回退至 arecord
+/// 標準桌面麥克風錄音器：Windows / macOS 使用 Rust 原生 cpal，Linux 使用標準 arecord
 class _NativeOrDesktopVoiceRecorder implements AiVoiceRecorder {
-  final DesktopAiVoiceRecorder _fallback = DesktopAiVoiceRecorder();
+  final LinuxArecordVoiceRecorder _linuxRecorder = LinuxArecordVoiceRecorder();
   bool _recording = false;
 
   bool get _useNative => Platform.isWindows || Platform.isMacOS;
 
   @override
-  bool get isRecording => _useNative ? _recording : _fallback.isRecording;
+  bool get isRecording => _useNative ? _recording : _linuxRecorder.isRecording;
 
   @override
   Future<void> start() async {
     if (!_useNative) {
-      await _fallback.start();
+      await _linuxRecorder.start();
       return;
     }
     final err = await bind.mainAiVoiceStart();
@@ -40,7 +40,7 @@ class _NativeOrDesktopVoiceRecorder implements AiVoiceRecorder {
   @override
   Future<Uint8List> stop() async {
     if (!_useNative) {
-      return _fallback.stop();
+      return _linuxRecorder.stop();
     }
     _recording = false;
     final res = await bind.mainAiVoiceStop();
@@ -54,7 +54,7 @@ class _NativeOrDesktopVoiceRecorder implements AiVoiceRecorder {
   @override
   Future<void> cancel() async {
     if (!_useNative) {
-      await _fallback.cancel();
+      await _linuxRecorder.cancel();
       return;
     }
     _recording = false;
@@ -205,14 +205,8 @@ class _AiCommandBarState extends State<AiCommandBar> {
     };
   }
 
-  /// 將常見的系統／防毒攔截麥克風錯誤轉成清楚的中文提示
-  String _formatMicError(Object err) {
-    final raw = '$err';
-    if (raw.contains('0x80070057') || raw.contains('參數錯誤')) {
-      return '$raw\n提示：此錯誤通常代表 Windows 隱私權限或防毒軟體（如 Kaspersky 應用程式控制）封鎖了未簽章程式存取麥克風，請在防毒軟體中將本程式設為允許存取音訊擷取裝置。';
-    }
-    return raw;
-  }
+  /// 格式化麥克風收音錯誤訊息
+  String _formatMicError(Object err) => '$err';
 
   /// 送出自然語言指令至主視窗執行；送出成功後立刻清空輸入框（比照一般對話介面）
   Future<void> _submit() async {
