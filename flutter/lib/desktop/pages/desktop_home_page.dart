@@ -847,6 +847,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       } else if (call.method == kWindowEventAiVoice) {
         return AiHostManager.instance
             .handleVoiceCall(call.arguments, fromWindowId);
+      } else if (call.method == kWindowEventAiContinue) {
+        return AiHostManager.instance
+            .handleContinueCall(call.arguments, fromWindowId);
       } else if (call.method == kWindowBumpMouse) {
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],

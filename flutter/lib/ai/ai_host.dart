@@ -8,10 +8,12 @@ import 'package:flutter_hbb/mcp/mcp_manager.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:uuid/uuid.dart';
 
+import 'ai_agent_loop.dart';
 import 'ai_host_controller.dart';
 import 'ai_provider.dart';
 import 'ai_safety.dart';
 import 'ai_stt.dart';
+import 'ai_web_search.dart';
 
 export 'ai_host_controller.dart';
 
@@ -28,6 +30,13 @@ AiReviewMode parseAiReviewMode(String raw) {
   }
 }
 
+/// 解析本機選項中的單次任務最大輪數（非法或空白時回退至預設 20，並限制於安全區間內）
+int parseAiMaxRounds(String raw) {
+  final parsed = int.tryParse(raw.trim());
+  if (parsed == null) return kAiMaxRounds;
+  return parsed.clamp(kAiMinConfigurableRounds, kAiMaxConfigurableRounds);
+}
+
 /// 主視窗單例：負責讀取本機設定、共用 [McpServerManager.instance.backend] 並與遠端視窗通訊
 class AiHostManager {
   AiHostManager._();
@@ -42,10 +51,24 @@ class AiHostManager {
     reviewModeProvider: () => parseAiReviewMode(
       bind.mainGetLocalOption(key: kOptionAiReviewMode),
     ),
+    maxRoundsProvider: () => parseAiMaxRounds(
+      bind.mainGetLocalOption(key: kOptionAiMaxRounds),
+    ),
+    webSearchProvider: _createWebSearchClient,
     requestApproval: _requestRemoteApproval,
     sttClientProvider: _createSttClient,
     notifyRemote: _notifyRemoteWindow,
   );
+
+  /// 依本機設定建立背景上網搜尋用戶端（預設啟用，僅明確設為 'N' 時停用）
+  AiWebSearchClient? _createWebSearchClient() {
+    final enabledRaw =
+        bind.mainGetLocalOption(key: kOptionAiEnableWebSearch).trim();
+    if (enabledRaw == 'N') return null;
+    final customUrl =
+        bind.mainGetLocalOption(key: kOptionAiWebSearchUrl).trim();
+    return AiWebSearchClient(customSearchUrl: customUrl);
+  }
 
   /// 依本機設定建立語音轉文字用戶端（預設本機 whisper-server；僅明確選用時使用 Groq）
   AiSttClient _createSttClient() {
@@ -195,6 +218,30 @@ class AiHostManager {
     return jsonEncode({
       'accepted': res.accepted,
       if (res.transcript != null) 'transcript': res.transcript,
+      if (res.error != null) 'error': res.error,
+    });
+  }
+
+  /// 處理遠端視窗發來的 `kWindowEventAiContinue` 續跑請求
+  Future<String> handleContinueCall(dynamic arguments, int fromWindowId) async {
+    final args = arguments is String
+        ? jsonDecode(arguments) as Map<String, dynamic>
+        : (arguments as Map).cast<String, dynamic>();
+    final sessionId = args['session_id'] as String? ?? '';
+    final windowId =
+        args['window_id'] is int ? args['window_id'] as int : fromWindowId;
+
+    if (McpServerManager.instance.backend == null) {
+      await McpServerManager.instance.sync();
+    }
+
+    final res = await controller.continueTask(
+      sessionId: sessionId,
+      windowId: windowId,
+    );
+    return jsonEncode({
+      'accepted': res.accepted,
+      'max_rounds': res.maxRounds,
       if (res.error != null) 'error': res.error,
     });
   }

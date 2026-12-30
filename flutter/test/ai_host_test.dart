@@ -405,4 +405,104 @@ void main() {
     expect(res.error, contains('No speech'));
     expect(backend.calls, isEmpty);
   });
+
+  test('達到 maxRounds 暫停後推播 canContinue，呼叫 continueTask 可保留脈絡續跑完成',
+      () async {
+    final backend = _FakeBackend();
+    final states = <AiTaskStatePayload>[];
+    var pausedDone = Completer<void>();
+    var resumedDone = Completer<void>();
+    var llmCalls = 0;
+
+    final controller = AiHostController(
+      backendProvider: () => backend,
+      configProvider: () => testConfig,
+      grantProvider: (_) => backend.grant,
+      maxRoundsProvider: () => 1,
+      settleDelay: Duration.zero,
+      clientFactory: (cfg) => _fakeClient(
+        cfg,
+        handler: (_) async {
+          llmCalls++;
+          if (llmCalls == 1) {
+            return http.Response(
+              jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'role': 'assistant',
+                      'content': null,
+                      'tool_calls': [
+                        {
+                          'id': 't1',
+                          'type': 'function',
+                          'function': {
+                            'name': 'desktop',
+                            'arguments': jsonEncode({
+                              'steps': [
+                                {
+                                  'action': 'wait',
+                                  'seconds': 0.1,
+                                  'effect': 'none'
+                                }
+                              ]
+                            }),
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }),
+              200,
+            );
+          }
+          return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'choices': [
+                {
+                  'message': {'role': 'assistant', 'content': '續跑任務完成'}
+                }
+              ]
+            })),
+            200,
+          );
+        },
+      ),
+      notifyRemote: (_, state) async {
+        states.add(state);
+        if (!state.running && state.canContinue && !pausedDone.isCompleted) {
+          pausedDone.complete();
+        } else if (!state.running &&
+            !state.canContinue &&
+            pausedDone.isCompleted &&
+            !resumedDone.isCompleted) {
+          resumedDone.complete();
+        }
+      },
+    );
+
+    final startRes = await controller.startTask(
+      sessionId: 's1',
+      windowId: 7,
+      prompt: '長任務',
+    );
+    expect(startRes.accepted, isTrue);
+    await pausedDone.future.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(controller.hasPausedTask('s1'), isTrue);
+    expect(states.last.canContinue, isTrue);
+    expect(states.last.maxRounds, 1);
+
+    final contRes = await controller.continueTask(sessionId: 's1', windowId: 7);
+    expect(contRes.accepted, isTrue);
+    expect(contRes.maxRounds, 1);
+    await resumedDone.future.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(controller.hasPausedTask('s1'), isFalse);
+    expect(states.last.result, '續跑任務完成');
+    expect(states.last.canContinue, isFalse);
+  });
 }

@@ -93,6 +93,7 @@ const String kWindowEventAiStop = "ai_stop";
 const String kWindowEventAiState = "ai_state";
 const String kWindowEventAiApprove = "ai_approve";
 const String kWindowEventAiVoice = "ai_voice";
+const String kWindowEventAiContinue = "ai_continue";
 
 const String kOptionViewStyle = "view_style";
 const String kOptionKeyboardMode = "keyboard_mode";
@@ -121,6 +122,9 @@ const String kOptionAiGroqKey = "ai-groq-api-key";
 const String kOptionAiSttLanguage = "ai-stt-language";
 const String kOptionAiHotkey = "ai-hotkey";
 const String kOptionAiMcpPromptSig = "ai-mcp-prompt-sig";
+const String kOptionAiMaxRounds = "ai-max-rounds";
+const String kOptionAiEnableWebSearch = "ai-enable-web-search";
+const String kOptionAiWebSearchUrl = "ai-web-search-url";
 const String kOptionWhitelist = "whitelist";
 const String kOptionIpBlacklist = "ip-blacklist";
 const String kOptionIdWhitelist = "id-whitelist";

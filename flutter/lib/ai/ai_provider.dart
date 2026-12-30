@@ -72,9 +72,10 @@ class AiProviderConfig {
   }
 }
 
-/// 模型單輪回覆結構（文字回答或單一 desktop tool call）
+/// 模型單輪回覆結構（文字回答或單一工具呼叫：desktop / web_search / web_fetch）
 class AiModelReply {
   final String? content;
+  final String? toolName;
   final String? toolCallId;
   final Map<String, dynamic>? toolArguments;
 
@@ -84,6 +85,7 @@ class AiModelReply {
 
   const AiModelReply({
     this.content,
+    this.toolName,
     this.toolCallId,
     this.toolArguments,
     this.skippedToolCallIds = const [],
@@ -145,6 +147,52 @@ Map<String, dynamic> buildDesktopToolSchema() {
   };
 }
 
+/// 產生傳給模型的 `web_search` 背景搜尋工具 JSON Schema
+Map<String, dynamic> buildWebSearchToolSchema() {
+  return {
+    'type': 'function',
+    'function': {
+      'name': 'web_search',
+      'description':
+          'Search the web in the background without touching the remote screen. '
+          'Use this when stuck on an unfamiliar error message, command, shortcut, or procedure.',
+      'parameters': {
+        'type': 'object',
+        'required': ['query'],
+        'properties': {
+          'query': {
+            'type': 'string',
+            'description': 'Concise search keywords.',
+          },
+        },
+      },
+    },
+  };
+}
+
+/// 產生傳給模型的 `web_fetch` 背景讀取網頁純文字工具 JSON Schema
+Map<String, dynamic> buildWebFetchToolSchema() {
+  return {
+    'type': 'function',
+    'function': {
+      'name': 'web_fetch',
+      'description':
+          'Fetch readable plain text from an http:// or https:// URL in the background '
+          'when a search snippet is not detailed enough.',
+      'parameters': {
+        'type': 'object',
+        'required': ['url'],
+        'properties': {
+          'url': {
+            'type': 'string',
+            'description': 'Target http:// or https:// URL.',
+          },
+        },
+      },
+    },
+  };
+}
+
 /// OpenAI-compatible Chat Completions 用戶端（不洩漏金鑰至例外訊息）
 class OpenAiCompatibleClient {
   final AiProviderConfig config;
@@ -153,19 +201,25 @@ class OpenAiCompatibleClient {
   OpenAiCompatibleClient(this.config, {http.Client? httpClient})
       : _http = httpClient ?? http.Client();
 
-  /// 送出多輪對話與最新遠端畫面，回傳文字答案或 desktop 工具呼叫
+  /// 送出多輪對話與最新遠端畫面，回傳文字答案或工具呼叫
   Future<AiModelReply> complete(
     List<Map<String, dynamic>> messages, {
+    bool enableWebTools = false,
     Duration timeout = const Duration(seconds: 90),
   }) async {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       if (config.apiKey.isNotEmpty) 'Authorization': 'Bearer ${config.apiKey}',
     };
+    final tools = <Map<String, dynamic>>[
+      buildDesktopToolSchema(),
+      if (enableWebTools) buildWebSearchToolSchema(),
+      if (enableWebTools) buildWebFetchToolSchema(),
+    ];
     final body = jsonEncode({
       'model': config.model,
       'messages': messages,
-      'tools': [buildDesktopToolSchema()],
+      'tools': tools,
       'parallel_tool_calls': false,
     });
 
@@ -196,17 +250,24 @@ class OpenAiCompatibleClient {
       throw AiInvalidPlanException('No message from ${config.label}.');
     }
 
+    final allowedTools = <String>{
+      'desktop',
+      if (enableWebTools) 'web_search',
+      if (enableWebTools) 'web_fetch',
+    };
     final toolCalls = message['tool_calls'];
     if (toolCalls is List && toolCalls.isNotEmpty) {
       final first = toolCalls.first;
+      final firstFn = first is Map ? first['function'] : null;
+      final toolName = firstFn is Map ? firstFn['name'] : null;
       if (first is! Map ||
           first['id'] is! String ||
           (first['id'] as String).isEmpty ||
-          first['function'] is! Map ||
-          (first['function'] as Map)['name'] != 'desktop') {
+          toolName is! String ||
+          !allowedTools.contains(toolName)) {
         throw AiInvalidPlanException('Unknown or malformed tool call.');
       }
-      final rawArgs = (first['function'] as Map)['arguments'];
+      final rawArgs = (firstFn as Map)['arguments'];
       Map<String, dynamic>? parsedArgs;
       try {
         final obj = rawArgs is String ? jsonDecode(rawArgs) : rawArgs;
@@ -229,6 +290,7 @@ class OpenAiCompatibleClient {
         skippedIds.add(id);
       }
       return AiModelReply(
+        toolName: toolName,
         toolCallId: first['id'] as String,
         toolArguments: parsedArgs,
         skippedToolCallIds: skippedIds,

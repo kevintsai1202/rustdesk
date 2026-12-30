@@ -6,6 +6,7 @@ import 'package:flutter_hbb/ai/ai_agent_loop.dart';
 import 'package:flutter_hbb/ai/ai_provider.dart';
 import 'package:flutter_hbb/ai/ai_safety.dart';
 import 'package:flutter_hbb/ai/ai_stt.dart';
+import 'package:flutter_hbb/ai/ai_web_search.dart';
 import 'package:flutter_hbb/mcp/mcp_dispatcher.dart';
 import 'package:flutter_hbb/mcp/mcp_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -414,5 +415,245 @@ void main() {
 
     final waiting = await _runRounds(rounds({'action': 'wait', 'seconds': 0.1}));
     expect(waiting.answer, '完成');
+  });
+
+  test('AiWebSearchClient：解析 DuckDuckGo HTML、自訂 SearXNG 與網頁純文字讀取', () async {
+    const sampleHtml = '''
+      <div class="result">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.docker.com%2Fengine%2F">
+          Docker &amp; Compose <b>Docs</b>
+        </a>
+        <a class="result__snippet">Official &quot;Docker&quot; guide for containers.</a>
+      </div>
+    ''';
+    final ddgClient = AiWebSearchClient(
+      httpClient: MockClient((req) async {
+        if (req.url.host == 'html.duckduckgo.com') {
+          return http.Response(sampleHtml, 200,
+              headers: {'content-type': 'text/html; charset=utf-8'});
+        }
+        return http.Response(
+          '<html><head><style>body{color:red}</style><script>alert(1)</script></head>'
+          '<body><h1>Title</h1><p>Hello &amp; world</p></body></html>',
+          200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        );
+      }),
+    );
+
+    final searchOut = await ddgClient.search('docker compose');
+    expect(searchOut, contains('UNTRUSTED WEB SEARCH RESULTS'));
+    expect(searchOut, contains('Docker & Compose Docs'));
+    expect(searchOut, contains('https://docs.docker.com/engine/'));
+    expect(searchOut, contains('Official "Docker" guide'));
+
+    final fetched = await ddgClient.fetchUrl('https://docs.docker.com/engine/');
+    expect(fetched, contains('Title'));
+    expect(fetched, contains('Hello & world'));
+    expect(fetched, isNot(contains('alert(1)')));
+    expect(fetched, isNot(contains('color:red')));
+
+    final rejected = await ddgClient.fetchUrl('file:///C:/Windows/win.ini');
+    expect(rejected, contains('Only http:// and https://'));
+
+    final customClient = AiWebSearchClient(
+      customSearchUrl: 'http://192.168.7.206:8080/search?q={query}&format=json',
+      httpClient: MockClient((req) async {
+        expect(req.url.queryParameters['q'], 'rustdesk port');
+        return http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'title': 'RustDesk Ports',
+                'url': 'https://rustdesk.com/docs/',
+                'content': 'Ports 21115-21119'
+              }
+            ]
+          }),
+          200,
+        );
+      }),
+    );
+    final customOut = await customClient.search('rustdesk port');
+    expect(customOut, contains('RustDesk Ports'));
+    expect(customOut, contains('Ports 21115-21119'));
+  });
+
+  test('Agent 支援 web_search 與 web_fetch 背景查資料，不重拍畫面且不送出遠端輸入', () async {
+    final backend = _FakeBackend([_screen(), _screen(gray: 120)]);
+    final requests = <Map<String, dynamic>>[];
+    final statuses = <String>[];
+    final mockLlm = MockClient((req) async {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      requests.add(body);
+      if (requests.length == 1) {
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'role': 'assistant',
+                  'content': null,
+                  'tool_calls': [
+                    {
+                      'id': 'w1',
+                      'type': 'function',
+                      'function': {
+                        'name': 'web_search',
+                        'arguments': jsonEncode({'query': 'error 0x80070057'}),
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          200,
+        );
+      }
+      if (requests.length == 2) {
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'role': 'assistant',
+                  'content': null,
+                  'tool_calls': [
+                    _call('d1', [
+                      {'action': 'click', 'x': 500, 'y': 500}
+                    ])
+                  ]
+                }
+              }
+            ]
+          }),
+          200,
+        );
+      }
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({
+          'choices': [
+            {
+              'message': {'role': 'assistant', 'content': '已查資料並完成點擊'}
+            }
+          ]
+        })),
+        200,
+      );
+    });
+
+    final webClient = AiWebSearchClient(
+      httpClient: MockClient((_) async => http.Response(
+            '<a class="result__a" href="https://example.com/fix">Fix 0x80070057</a>'
+            '<a class="result__snippet">Allow microphone permission.</a>',
+            200,
+          )),
+    );
+
+    final agent = RustDeskAiAgent(
+      backend: backend,
+      modelClient: OpenAiCompatibleClient(
+        const AiProviderConfig(
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          apiKey: '',
+          model: 'test-vl',
+        ),
+        httpClient: mockLlm,
+      ),
+      webSearchClient: webClient,
+      onStatus: statuses.add,
+      settleDelay: Duration.zero,
+    );
+
+    final answer = await agent.run('s1', '幫我解決 0x80070057');
+    expect(answer, '已查資料並完成點擊');
+    // 第一輪截圖 → web_search（重用截圖不重拍）→ desktop click → 第二張截圖 → 完成
+    expect(backend.shots, 2);
+    expect(backend.inputs, ['click 100,50']);
+    expect(statuses, contains('Searching web…'));
+
+    // 確認傳給模型的 tools 包含 web_search 與 web_fetch
+    final toolNames = (requests.first['tools'] as List)
+        .map((t) => ((t as Map)['function'] as Map)['name'])
+        .toList();
+    expect(toolNames, containsAll(['desktop', 'web_search', 'web_fetch']));
+
+    // 確認執行 desktop 後舊截圖仍被正確清除
+    final thirdMessages = requests[2]['messages'] as List;
+    final firstUserContent = (thirdMessages[1] as Map)['content'] as List;
+    expect(firstUserContent.length, 1);
+  });
+
+  test('可自訂 maxRounds 並在達上限時回傳可續跑的對話脈絡', () async {
+    final backend = _FakeBackend([
+      _screen(gray: 10),
+      _screen(gray: 50),
+      _screen(gray: 90),
+      _screen(gray: 130),
+    ]);
+    var llmCalls = 0;
+    final mockLlm = MockClient((req) async {
+      llmCalls++;
+      if (llmCalls <= 3) {
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'role': 'assistant',
+                  'content': null,
+                  'tool_calls': [
+                    _call('c$llmCalls', [
+                      {'action': 'click', 'x': 100 * llmCalls, 'y': 200}
+                    ])
+                  ]
+                }
+              }
+            ]
+          }),
+          200,
+        );
+      }
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({
+          'choices': [
+            {
+              'message': {'role': 'assistant', 'content': '續跑完成'}
+            }
+          ]
+        })),
+        200,
+      );
+    });
+
+    final client = OpenAiCompatibleClient(
+      const AiProviderConfig(
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        apiKey: '',
+        model: 'test-vl',
+      ),
+      httpClient: mockLlm,
+    );
+
+    final agent = RustDeskAiAgent(
+      backend: backend,
+      modelClient: client,
+      maxRounds: 2,
+      settleDelay: Duration.zero,
+    );
+
+    final paused = await agent.runDetailed('s1', '多步驟任務');
+    expect(paused.reachedMaxRounds, isTrue);
+    expect(paused.message, contains('maximum rounds (2)'));
+    expect(paused.messages, isNotEmpty);
+
+    final resumed = await agent.runDetailed(
+      's1',
+      '多步驟任務',
+      resumeMessages: paused.messages,
+    );
+    expect(resumed.reachedMaxRounds, isFalse);
+    expect(resumed.message, '續跑完成');
   });
 }

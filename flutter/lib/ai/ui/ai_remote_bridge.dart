@@ -24,11 +24,19 @@ class AiUiState {
   final String? result;
   final String? error;
 
+  /// 是否因達到單次最大輪數暫停而可點擊續跑
+  final bool canContinue;
+
+  /// 續跑按鈕顯示的輪數配額
+  final int maxRounds;
+
   const AiUiState({
     this.running = false,
     this.status = '',
     this.result,
     this.error,
+    this.canContinue = false,
+    this.maxRounds = 20,
   });
 
   /// 從主視窗推播的 JSON Map 建立狀態物件
@@ -37,6 +45,8 @@ class AiUiState {
         status: json['status'] as String? ?? '',
         result: json['result'] as String?,
         error: json['error'] as String?,
+        canContinue: json['can_continue'] == true,
+        maxRounds: json['max_rounds'] is int ? json['max_rounds'] as int : 20,
       );
 }
 
@@ -252,6 +262,53 @@ class AiRemoteBridge {
         error: msg,
       );
       return (accepted: false, transcript: null, error: msg);
+    }
+  }
+
+  /// 向主視窗送出續跑請求（達最大輪數暫停後，延續原對話脈絡再跑一輪配額）
+  Future<({bool accepted, String? error})> sendContinue(
+      String sessionId) async {
+    final notifier = stateFor(sessionId);
+    notifier.value = const AiUiState(running: true, status: 'Continuing…');
+    try {
+      final raw = await DesktopMultiWindow.invokeMethod(
+        kMainWindowId,
+        kWindowEventAiContinue,
+        jsonEncode({
+          'session_id': sessionId,
+          'window_id': kWindowId,
+        }),
+      ).timeout(const Duration(seconds: 5));
+      final map = raw is String
+          ? jsonDecode(raw) as Map<String, dynamic>
+          : (raw as Map).cast<String, dynamic>();
+      final accepted = map['accepted'] == true;
+      final maxRounds =
+          map['max_rounds'] is int ? map['max_rounds'] as int : 20;
+      final error = map['error'] as String?;
+      if (accepted) {
+        appendHistory(
+          sessionId,
+          AiChatEntry(role: 'user', text: '繼續執行（+$maxRounds 輪）'),
+        );
+      } else {
+        final msg = error ?? 'Failed to continue AI task.';
+        notifier.value = AiUiState(
+          running: false,
+          status: 'Rejected',
+          error: msg,
+        );
+        appendHistory(sessionId, AiChatEntry(role: 'error', text: msg));
+      }
+      return (accepted: accepted, error: error);
+    } catch (e) {
+      final msg = '$e';
+      notifier.value = AiUiState(
+        running: false,
+        status: 'Error',
+        error: msg,
+      );
+      return (accepted: false, error: msg);
     }
   }
 }

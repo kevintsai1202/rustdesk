@@ -7,6 +7,7 @@ import 'ai_agent_loop.dart';
 import 'ai_provider.dart';
 import 'ai_safety.dart';
 import 'ai_stt.dart';
+import 'ai_web_search.dart';
 
 /// 單一工作階段進行中的 AI 任務紀錄
 class _ActiveAiTask {
@@ -19,6 +20,21 @@ class _ActiveAiTask {
   _ActiveAiTask({required this.agent, required this.windowId});
 }
 
+/// 單一工作階段因達最大輪數暫停的續跑脈絡
+class _PausedAiTask {
+  final List<Map<String, dynamic>> messages;
+  final String prompt;
+  final int display;
+  final bool isMacRemote;
+
+  _PausedAiTask({
+    required this.messages,
+    required this.prompt,
+    required this.display,
+    required this.isMacRemote,
+  });
+}
+
 /// 主視窗端 AI 任務狀態推送格式（主視窗 → 遠端視窗）
 class AiTaskStatePayload {
   final String sessionId;
@@ -27,12 +43,20 @@ class AiTaskStatePayload {
   final String? result;
   final String? error;
 
+  /// 是否因達到單次最大輪數暫停，可由使用者一鍵續跑
+  final bool canContinue;
+
+  /// 本次任務使用的單次最大輪數（供 UI 顯示「繼續 (+N 輪)」）
+  final int? maxRounds;
+
   const AiTaskStatePayload({
     required this.sessionId,
     required this.running,
     required this.status,
     this.result,
     this.error,
+    this.canContinue = false,
+    this.maxRounds,
   });
 
   /// 轉換為跨視窗傳遞的 JSON Map
@@ -42,6 +66,8 @@ class AiTaskStatePayload {
         'status': status,
         if (result != null) 'result': result,
         if (error != null) 'error': error,
+        if (canContinue) 'can_continue': true,
+        if (maxRounds != null) 'max_rounds': maxRounds,
       };
 }
 
@@ -69,6 +95,12 @@ class AiHostController {
   /// 讀取目前的審批模式（預設 matters：僅高風險操作跳出人工確認）
   final AiReviewMode Function() reviewModeProvider;
 
+  /// 讀取單次任務最大推論輪數（預設 kAiMaxRounds = 20）
+  final int Function() maxRoundsProvider;
+
+  /// 取得背景上網搜尋用戶端（回傳 null 表示停用上網工具）
+  final AiWebSearchClient? Function() webSearchProvider;
+
   /// 向遠端視窗請求人工審批的回呼；未提供時由安全層預設拒絕高風險動作
   final Future<bool> Function(int windowId, AiApprovalRequest request)?
       requestApproval;
@@ -79,22 +111,32 @@ class AiHostController {
   /// 每個 sessionId 最多同時執行一個 AI 任務
   final Map<String, _ActiveAiTask> _activeTasks = {};
 
+  /// 每個 sessionId 因達最大輪數暫停時保留的續跑脈絡
+  final Map<String, _PausedAiTask> _pausedTasks = {};
+
   AiHostController({
     required this.backendProvider,
     required this.configProvider,
     required this.grantProvider,
     required this.notifyRemote,
     AiReviewMode Function()? reviewModeProvider,
+    int Function()? maxRoundsProvider,
+    AiWebSearchClient? Function()? webSearchProvider,
     this.requestApproval,
     this.sttClientProvider,
     OpenAiCompatibleClient Function(AiProviderConfig config)? clientFactory,
     this.settleDelay = const Duration(milliseconds: 800),
   })  : reviewModeProvider = reviewModeProvider ?? (() => AiReviewMode.matters),
+        maxRoundsProvider = maxRoundsProvider ?? (() => kAiMaxRounds),
+        webSearchProvider = webSearchProvider ?? (() => null),
         clientFactory =
             clientFactory ?? ((cfg) => OpenAiCompatibleClient(cfg));
 
   /// 指定工作階段目前是否有內建 AI 任務正在執行
   bool isRunning(String sessionId) => _activeTasks.containsKey(sessionId);
+
+  /// 指定工作階段目前是否有可續跑的暫停任務
+  bool hasPausedTask(String sessionId) => _pausedTasks.containsKey(sessionId);
 
   /// 接收遠端視窗錄製的 WAV 語音，先於主視窗轉成文字再自動啟動 [startTask]
   Future<({bool accepted, String? transcript, String? error})> startVoiceTask({
@@ -244,6 +286,7 @@ class AiHostController {
     }
 
     final client = clientFactory(config);
+    final maxRounds = maxRoundsProvider();
     final approveFn = requestApproval;
     final agent = RustDeskAiAgent(
       backend: backend,
@@ -253,6 +296,98 @@ class AiHostController {
           ? null
           : (request) => approveFn(windowId, request),
       isMacRemote: isMacRemote,
+      maxRounds: maxRounds,
+      webSearchClient: webSearchProvider(),
+      settleDelay: settleDelay,
+      currentGrant: grantProvider,
+      onStatus: (status) {
+        unawaited(_safeNotify(
+          windowId,
+          AiTaskStatePayload(
+            sessionId: sessionId,
+            running: true,
+            status: status,
+          ),
+        ));
+      },
+    );
+
+    _pausedTasks.remove(sessionId);
+    _activeTasks[sessionId] = _ActiveAiTask(agent: agent, windowId: windowId);
+    unawaited(_executeTask(
+      sessionId: sessionId,
+      windowId: windowId,
+      prompt: trimmedPrompt,
+      display: display,
+      isMacRemote: isMacRemote,
+      maxRounds: maxRounds,
+      backend: backend,
+      agent: agent,
+    ));
+    return (accepted: true, error: null);
+  }
+
+  /// 接續因達到最大輪數而暫停的 AI 任務，保留既有對話與搜尋脈絡再跑一輪配額
+  Future<({bool accepted, int maxRounds, String? error})> continueTask({
+    required String sessionId,
+    required int windowId,
+  }) async {
+    final maxRounds = maxRoundsProvider();
+    if (_activeTasks.containsKey(sessionId)) {
+      return (
+        accepted: false,
+        maxRounds: maxRounds,
+        error: 'An AI task is already running on this session.',
+      );
+    }
+    final paused = _pausedTasks[sessionId];
+    if (paused == null) {
+      return (
+        accepted: false,
+        maxRounds: maxRounds,
+        error: 'No paused AI task to continue on this session.',
+      );
+    }
+    final backend = backendProvider();
+    if (backend == null) {
+      return (
+        accepted: false,
+        maxRounds: maxRounds,
+        error: 'AI agent backend is not enabled.',
+      );
+    }
+    final existingGrant = grantProvider(sessionId);
+    if (existingGrant.isNotEmpty) {
+      return (
+        accepted: false,
+        maxRounds: maxRounds,
+        error: 'Session is currently controlled by another agent.',
+      );
+    }
+    final config = configProvider();
+    if (config == null ||
+        config.baseUrl.trim().isEmpty ||
+        config.model.trim().isEmpty) {
+      return (
+        accepted: false,
+        maxRounds: maxRounds,
+        error: 'AI provider is not configured (base URL / model required).',
+      );
+    }
+
+    _pausedTasks.remove(sessionId);
+    final client = clientFactory(config);
+    final approveFn = requestApproval;
+    final agent = RustDeskAiAgent(
+      backend: backend,
+      modelClient: client,
+      reviewMode: reviewModeProvider(),
+      onApprovalRequired: approveFn == null
+          ? null
+          : (request) => approveFn(windowId, request),
+      isMacRemote: paused.isMacRemote,
+      maxRounds: maxRounds,
+      webSearchClient: webSearchProvider(),
       settleDelay: settleDelay,
       currentGrant: grantProvider,
       onStatus: (status) {
@@ -271,12 +406,15 @@ class AiHostController {
     unawaited(_executeTask(
       sessionId: sessionId,
       windowId: windowId,
-      prompt: trimmedPrompt,
-      display: display,
+      prompt: paused.prompt,
+      display: paused.display,
+      isMacRemote: paused.isMacRemote,
+      maxRounds: maxRounds,
       backend: backend,
       agent: agent,
+      resumeMessages: paused.messages,
     ));
-    return (accepted: true, error: null);
+    return (accepted: true, maxRounds: maxRounds, error: null);
   }
 
   /// 背景執行完整任務流程：申請控制權 → 執行 Agent Loop → 無論成敗一律歸還控制權
@@ -285,8 +423,11 @@ class AiHostController {
     required int windowId,
     required String prompt,
     required int display,
+    required bool isMacRemote,
+    required int maxRounds,
     required McpBackend backend,
     required RustDeskAiAgent agent,
+    List<Map<String, dynamic>>? resumeMessages,
   }) async {
     bool controlRequested = false;
     try {
@@ -301,14 +442,31 @@ class AiHostController {
       await backend.requestControl(sessionId);
       controlRequested = true;
 
-      final reply = await agent.run(sessionId, prompt, display: display);
+      final outcome = await agent.runDetailed(
+        sessionId,
+        prompt,
+        display: display,
+        resumeMessages: resumeMessages,
+      );
+      if (outcome.reachedMaxRounds) {
+        _pausedTasks[sessionId] = _PausedAiTask(
+          messages: outcome.messages,
+          prompt: prompt,
+          display: display,
+          isMacRemote: isMacRemote,
+        );
+      } else {
+        _pausedTasks.remove(sessionId);
+      }
       await _safeNotify(
         windowId,
         AiTaskStatePayload(
           sessionId: sessionId,
           running: false,
-          status: 'Done',
-          result: reply,
+          status: outcome.reachedMaxRounds ? 'Paused' : 'Done',
+          result: outcome.message,
+          canContinue: outcome.reachedMaxRounds,
+          maxRounds: maxRounds,
         ),
       );
     } on McpToolException catch (e) {
@@ -345,6 +503,7 @@ class AiHostController {
 
   /// 使用者按下 Stop 按鈕時立即中止指定工作階段的任務
   Future<void> stopTask(String sessionId) async {
+    _pausedTasks.remove(sessionId);
     final task = _activeTasks[sessionId];
     if (task == null) return;
     task.agent.cancel();
@@ -360,11 +519,13 @@ class AiHostController {
 
   /// 使用者在官方橫幅按下 Take over 時呼叫，立即中止該工作階段的內建 AI 任務
   void onControlTakenOver(String sessionId) {
+    _pausedTasks.remove(sessionId);
     _activeTasks[sessionId]?.agent.cancel();
   }
 
   /// 停用 AI 或關閉程式時中止所有進行中的任務
   void stopAll() {
+    _pausedTasks.clear();
     for (final task in _activeTasks.values) {
       task.agent.cancel();
     }

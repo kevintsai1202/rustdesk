@@ -237,6 +237,11 @@ class _AiCommandBarState extends State<AiCommandBar> {
     await AiRemoteBridge.instance.sendStop(_sessionId);
   }
 
+  /// 達最大輪數暫停時，保留脈絡再續跑一輪配額
+  Future<void> _continueTask() async {
+    await AiRemoteBridge.instance.sendContinue(_sessionId);
+  }
+
   /// 切換麥克風收音：開始錄音 → 再按一次停止並送往主視窗進行語音轉文字與執行
   Future<void> _toggleVoice() async {
     if (_recording) {
@@ -598,6 +603,46 @@ class _AiCommandBarState extends State<AiCommandBar> {
                                   );
                                 },
                               ),
+
+                              // 達最大輪數暫停時顯示一鍵續跑列
+                              if (!state.running && state.canContinue)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary
+                                        .withOpacity(0.08),
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: Theme.of(context)
+                                            .dividerColor
+                                            .withOpacity(0.3),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.pause_circle_outline,
+                                          size: 16),
+                                      const SizedBox(width: 6),
+                                      const Expanded(
+                                        child: Text(
+                                          '已達單次最大輪數，可保留目前脈絡繼續執行',
+                                          style: TextStyle(fontSize: 12.5),
+                                        ),
+                                      ),
+                                      ElevatedButton.icon(
+                                        onPressed: _continueTask,
+                                        icon: const Icon(Icons.play_arrow,
+                                            size: 16),
+                                        label: Text(
+                                            '繼續執行 (+${state.maxRounds} 輪)'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
 
                               const Divider(height: 1),
 

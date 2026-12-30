@@ -19,12 +19,15 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
   late bool _enabled;
   late String _providerId;
   late String _reviewMode;
+  late String _maxRounds;
+  late bool _enableWebSearch;
   late String _sttMode;
   late String _sttLanguage;
   late String _hotkey;
   late final TextEditingController _baseUrlCtrl;
   late final TextEditingController _modelCtrl;
   late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _webSearchUrlCtrl;
   late final TextEditingController _sttUrlCtrl;
   late final TextEditingController _groqKeyCtrl;
 
@@ -40,6 +43,14 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
     _providerId = savedProvider.isEmpty ? 'ollama' : savedProvider;
     final savedReview = bind.mainGetLocalOption(key: kOptionAiReviewMode).trim();
     _reviewMode = savedReview.isEmpty ? 'matters' : savedReview;
+    final savedMaxRounds =
+        bind.mainGetLocalOption(key: kOptionAiMaxRounds).trim();
+    _maxRounds = const {'20', '40', '60', '100'}.contains(savedMaxRounds)
+        ? savedMaxRounds
+        : '20';
+    final savedWebSearch =
+        bind.mainGetLocalOption(key: kOptionAiEnableWebSearch).trim();
+    _enableWebSearch = savedWebSearch != 'N';
     final savedSttMode = bind.mainGetLocalOption(key: kOptionAiSttMode).trim();
     _sttMode = savedSttMode == 'groq' ? 'groq' : 'local';
     final savedSttLang =
@@ -52,6 +63,8 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
     final savedBaseUrl = bind.mainGetLocalOption(key: kOptionAiBaseUrl).trim();
     final savedModel = bind.mainGetLocalOption(key: kOptionAiModel).trim();
     final savedKey = bind.mainGetLocalOption(key: kOptionAiApiKey);
+    final savedWebSearchUrl =
+        bind.mainGetLocalOption(key: kOptionAiWebSearchUrl).trim();
     final savedSttUrl =
         bind.mainGetLocalOption(key: kOptionAiSttLocalUrl).trim();
     final savedGroqKey = bind.mainGetLocalOption(key: kOptionAiGroqKey);
@@ -63,6 +76,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
       text: savedModel.isEmpty ? (preset?.defaultModel ?? '') : savedModel,
     );
     _apiKeyCtrl = TextEditingController(text: savedKey);
+    _webSearchUrlCtrl = TextEditingController(text: savedWebSearchUrl);
     _sttUrlCtrl = TextEditingController(
       text: savedSttUrl.isEmpty
           ? 'http://127.0.0.1:8178/inference'
@@ -76,6 +90,7 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
+    _webSearchUrlCtrl.dispose();
     _sttUrlCtrl.dispose();
     _groqKeyCtrl.dispose();
     super.dispose();
@@ -128,6 +143,12 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
         key: kOptionAiModel, value: _modelCtrl.text.trim());
     await bind.mainSetLocalOption(
         key: kOptionAiApiKey, value: _apiKeyCtrl.text.trim());
+    await bind.mainSetLocalOption(
+        key: kOptionAiMaxRounds, value: _maxRounds);
+    await bind.mainSetLocalOption(
+        key: kOptionAiEnableWebSearch, value: _enableWebSearch ? 'Y' : 'N');
+    await bind.mainSetLocalOption(
+        key: kOptionAiWebSearchUrl, value: _webSearchUrlCtrl.text.trim());
     await bind.mainSetLocalOption(
         key: kOptionAiSttMode, value: _sttMode);
     await bind.mainSetLocalOption(
@@ -317,6 +338,64 @@ class _AiSettingsSectionState extends State<AiSettingsSection> {
                   '警告：選擇「永不詢問」後，AI 將在未經確認下直接執行 Enter、刪除、快捷鍵等敏感操作。',
                   style: TextStyle(fontSize: 12, color: Colors.redAccent),
                 ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const SizedBox(width: 110, child: Text('單次最大輪數')),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _maxRounds,
+                    isDense: true,
+                    items: const [
+                      DropdownMenuItem(value: '20', child: Text('20 輪（預設）')),
+                      DropdownMenuItem(value: '40', child: Text('40 輪')),
+                      DropdownMenuItem(value: '60', child: Text('60 輪')),
+                      DropdownMenuItem(value: '100', child: Text('100 輪')),
+                    ],
+                    onChanged: (v) async {
+                      if (v == null) return;
+                      setState(() => _maxRounds = v);
+                      await bind.mainSetLocalOption(
+                          key: kOptionAiMaxRounds, value: v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('允許 AI 背景上網查資料'),
+              subtitle: const Text(
+                '遇到不熟的錯誤訊息或步驟時，AI 可在背景使用 DuckDuckGo 或自訂搜尋端點查詢，不干擾遠端畫面。',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: _enableWebSearch,
+              onChanged: (v) async {
+                setState(() => _enableWebSearch = v);
+                await bind.mainSetLocalOption(
+                  key: kOptionAiEnableWebSearch,
+                  value: v ? 'Y' : 'N',
+                );
+              },
+            ),
+            if (_enableWebSearch) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const SizedBox(width: 110, child: Text('搜尋端點（選填）')),
+                  Expanded(
+                    child: TextField(
+                      controller: _webSearchUrlCtrl,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: '留空預設使用 DuckDuckGo；可填自架 SearXNG URL',
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
             const Divider(height: 22),
