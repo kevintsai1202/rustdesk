@@ -14,7 +14,9 @@ void main() {
 
   tearDown(() {
     if (tmp.existsSync()) {
-      tmp.deleteSync(recursive: true);
+      try {
+        tmp.deleteSync(recursive: true);
+      } catch (_) {}
     }
   });
 

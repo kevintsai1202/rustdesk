@@ -1,8 +1,8 @@
-// 遠端桌面視窗懸浮 AI 指令列（文字／語音收音、即時狀態、紅色 Stop 按鈕、可自訂快捷鍵切換）
+// 遠端桌面視窗懸浮可拖曳 AI 對話視窗（送出後自動清空、加大可捲動結果區、支援 Markdown 粗體與一鍵複製）
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -62,7 +62,7 @@ class _NativeOrDesktopVoiceRecorder implements AiVoiceRecorder {
   }
 }
 
-/// 掛載於 RemotePage 的懸浮 AI 指令列，僅在啟用 `enable-ai-agent` 時顯示
+/// 掛載於 RemotePage 外層 Stack 的可拖曳懸浮 AI 對話視窗，僅在啟用 `enable-ai-agent` 時顯示
 class AiCommandBar extends StatefulWidget {
   final FFI ffi;
 
@@ -79,6 +79,9 @@ class _AiCommandBarState extends State<AiCommandBar> {
   /// 指令輸入框焦點（展開時自動聚焦）
   final FocusNode _focusNode = FocusNode();
 
+  /// 對話紀錄捲動控制器（新訊息自動捲到底部）
+  final ScrollController _scrollController = ScrollController();
+
   /// 麥克風錄音器（Windows / macOS 使用原生 WASAPI / CoreAudio，Linux 使用 arecord）
   final _NativeOrDesktopVoiceRecorder _recorder =
       _NativeOrDesktopVoiceRecorder();
@@ -88,10 +91,16 @@ class _AiCommandBarState extends State<AiCommandBar> {
   int _recordSeconds = 0;
   Timer? _recordTimer;
 
+  /// 使用者拖曳後的自訂視窗位置（null 時預設停靠於畫面下方置中）
+  Offset? _panelPos;
+
   String get _sessionId => widget.ffi.sessionId.toString();
 
   ValueNotifier<bool> get _expandedNotifier =>
       AiRemoteBridge.instance.barExpandedFor(_sessionId);
+
+  ValueNotifier<List<AiChatEntry>> get _historyNotifier =>
+      AiRemoteBridge.instance.historyFor(_sessionId);
 
   @override
   void initState() {
@@ -99,6 +108,7 @@ class _AiCommandBarState extends State<AiCommandBar> {
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _expandedNotifier.addListener(_onExpandedChanged);
     _focusNode.addListener(_onFocusChanged);
+    _historyNotifier.addListener(_scrollToBottom);
   }
 
   @override
@@ -106,13 +116,28 @@ class _AiCommandBarState extends State<AiCommandBar> {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     _expandedNotifier.removeListener(_onExpandedChanged);
     _focusNode.removeListener(_onFocusChanged);
+    _historyNotifier.removeListener(_scrollToBottom);
     _recordTimer?.cancel();
     if (_recorder.isRecording) {
       unawaited(_recorder.cancel());
     }
+    _scrollController.dispose();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  /// 有新對話訊息時自動捲動至底部
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   /// 輸入框取得焦點時，確保原生遠端鍵盤攔截已暫停
@@ -145,12 +170,18 @@ class _AiCommandBarState extends State<AiCommandBar> {
     final hasShift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
         pressed.contains(LogicalKeyboardKey.shiftRight);
     final matched = switch (hotkey) {
-      'ctrl+shift+k' =>
-        hasCtrl && hasShift && !hasAlt && event.logicalKey == LogicalKeyboardKey.keyK,
-      'alt+shift+a' =>
-        hasAlt && hasShift && !hasCtrl && event.logicalKey == LogicalKeyboardKey.keyA,
-      _ => // ctrl+alt+a（預設）
-        hasCtrl && hasAlt && !hasShift && event.logicalKey == LogicalKeyboardKey.keyA,
+      'ctrl+shift+k' => hasCtrl &&
+          hasShift &&
+          !hasAlt &&
+          event.logicalKey == LogicalKeyboardKey.keyK,
+      'alt+shift+a' => hasAlt &&
+          hasShift &&
+          !hasCtrl &&
+          event.logicalKey == LogicalKeyboardKey.keyA,
+      _ => hasCtrl &&
+          hasAlt &&
+          !hasShift &&
+          event.logicalKey == LogicalKeyboardKey.keyA,
     };
     if (!matched) return false;
     if (!mainGetLocalBoolOptionSync(kOptionEnableAiAgent)) return false;
@@ -174,19 +205,31 @@ class _AiCommandBarState extends State<AiCommandBar> {
     };
   }
 
-  /// 送出自然語言指令至主視窗執行
+  /// 將常見的系統／防毒攔截麥克風錯誤轉成清楚的中文提示
+  String _formatMicError(Object err) {
+    final raw = '$err';
+    if (raw.contains('0x80070057') || raw.contains('參數錯誤')) {
+      return '$raw\n提示：此錯誤通常代表 Windows 隱私權限或防毒軟體（如 Kaspersky 應用程式控制）封鎖了未簽章程式存取麥克風，請在防毒軟體中將本程式設為允許存取音訊擷取裝置。';
+    }
+    return raw;
+  }
+
+  /// 送出自然語言指令至主視窗執行；送出成功後立刻清空輸入框（比照一般對話介面）
   Future<void> _submit() async {
     final prompt = _controller.text.trim();
     if (prompt.isEmpty) return;
     final pi = widget.ffi.ffiModel.pi;
     final isMacRemote = pi.platform == kPeerPlatformMacOS;
     final display = pi.currentDisplay;
-    await AiRemoteBridge.instance.sendRun(
+    final res = await AiRemoteBridge.instance.sendRun(
       sessionId: _sessionId,
       prompt: prompt,
       display: display,
       isMacRemote: isMacRemote,
     );
+    if (mounted && res.accepted) {
+      _controller.clear();
+    }
   }
 
   /// 立即中止進行中的 AI 任務
@@ -209,16 +252,19 @@ class _AiCommandBarState extends State<AiCommandBar> {
           display: pi.currentDisplay,
           isMacRemote: pi.platform == kPeerPlatformMacOS,
         );
-        if (mounted &&
-            res.transcript != null &&
-            res.transcript!.trim().isNotEmpty) {
-          _controller.text = res.transcript!;
+        if (mounted && res.accepted) {
+          _controller.clear();
         }
       } catch (e) {
+        final msg = _formatMicError(e);
         AiRemoteBridge.instance.stateFor(_sessionId).value = AiUiState(
           running: false,
           status: 'Mic Error',
-          error: '$e',
+          error: msg,
+        );
+        AiRemoteBridge.instance.appendHistory(
+          _sessionId,
+          AiChatEntry(role: 'error', text: 'Mic Error: $msg'),
         );
       }
       return;
@@ -235,12 +281,119 @@ class _AiCommandBarState extends State<AiCommandBar> {
         if (mounted) setState(() => _recordSeconds++);
       });
     } catch (e) {
+      final msg = _formatMicError(e);
       AiRemoteBridge.instance.stateFor(_sessionId).value = AiUiState(
         running: false,
         status: 'Mic Error',
-        error: '$e',
+        error: msg,
+      );
+      AiRemoteBridge.instance.appendHistory(
+        _sessionId,
+        AiChatEntry(role: 'error', text: 'Mic Error: $msg'),
       );
     }
+  }
+
+  /// 解析基本 Markdown 粗體（`**文字**`）為可選取的富文字，讓長篇回覆更好讀
+  TextSpan _buildRichText(String text, TextStyle baseStyle) {
+    final spans = <TextSpan>[];
+    final pattern = RegExp(r'\*\*(.+?)\*\*');
+    var last = 0;
+    for (final m in pattern.allMatches(text)) {
+      if (m.start > last) {
+        spans.add(TextSpan(text: text.substring(last, m.start)));
+      }
+      spans.add(TextSpan(
+        text: m.group(1),
+        style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+      ));
+      last = m.end;
+    }
+    if (last < text.length) {
+      spans.add(TextSpan(text: text.substring(last)));
+    }
+    return TextSpan(style: baseStyle, children: spans);
+  }
+
+  /// 繪製單筆對話氣泡（使用者指令、AI 回覆含一鍵複製、或錯誤訊息）
+  Widget _buildChatBubble(BuildContext context, AiChatEntry entry) {
+    final theme = Theme.of(context);
+    final isUser = entry.role == 'user';
+    final isError = entry.role == 'error';
+
+    if (isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 480),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary.withOpacity(0.14),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: SelectableText(
+            entry.text,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final textColor =
+        isError ? Colors.redAccent : theme.colorScheme.onSurface;
+    final bgColor = isError
+        ? Colors.redAccent.withOpacity(0.08)
+        : theme.colorScheme.surfaceContainerHighest.withOpacity(0.55);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: isError
+            ? Border.all(color: Colors.redAccent.withOpacity(0.35))
+            : null,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: SelectableText.rich(
+              _buildRichText(
+                entry.text,
+                TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: textColor,
+                ),
+              ),
+            ),
+          ),
+          if (!isError)
+            IconButton(
+              tooltip: '複製回覆',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              icon: Icon(
+                Icons.copy_rounded,
+                size: 15,
+                color: theme.colorScheme.onSurface.withOpacity(0.6),
+              ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: entry.text));
+                showToast('已複製回覆內容');
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -270,105 +423,257 @@ class _AiCommandBarState extends State<AiCommandBar> {
             );
           }
 
-        return Positioned(
-          bottom: 16,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(12),
-              color: Theme.of(context).colorScheme.surface.withOpacity(0.95),
-              child: Container(
-                width: 560,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          return Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxW = constraints.maxWidth;
+                final maxH = constraints.maxHeight;
+                final panelWidth = math.min(640.0, math.max(320.0, maxW - 32));
+                final estimatedHeight = _historyNotifier.value.isEmpty
+                    ? 140.0
+                    : math.min(480.0, maxH - 40);
+
+                // 預設停靠在視窗下方置中；使用者拖曳後維持在安全邊界內
+                final defaultLeft = (maxW - panelWidth) / 2;
+                final defaultTop =
+                    math.max(16.0, maxH - estimatedHeight - 24.0);
+                final left = (_panelPos?.dx ?? defaultLeft)
+                    .clamp(8.0, math.max(8.0, maxW - panelWidth - 8.0));
+                final top = (_panelPos?.dy ?? defaultTop)
+                    .clamp(8.0, math.max(8.0, maxH - 120.0));
+
+                return Stack(
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_awesome, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _controller,
-                            focusNode: _focusNode,
-                            enabled: !state.running && !_recording,
-                            decoration: InputDecoration(
-                              hintText: _recording
-                                  ? '錄音中…（${_recordSeconds}s，再按一次麥克風送出）'
-                                  : '輸入 AI 指令或按麥克風說話（例如：打開記事本並輸入 hello）',
-                              isDense: true,
-                              border: InputBorder.none,
+                    Positioned(
+                      left: left,
+                      top: top,
+                      child: Material(
+                        elevation: 12,
+                        borderRadius: BorderRadius.circular(14),
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surface
+                            .withOpacity(0.97),
+                        child: Container(
+                          width: panelWidth,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Theme.of(context)
+                                  .dividerColor
+                                  .withOpacity(0.35),
                             ),
-                            onSubmitted: (_) => _submit(),
                           ),
-                        ),
-                        if (!state.running)
-                          IconButton(
-                            tooltip: _recording ? '停止錄音並送出' : '語音輸入',
-                            icon: Icon(
-                              _recording ? Icons.mic : Icons.mic_none,
-                              size: 20,
-                              color: _recording ? Colors.redAccent : null,
-                            ),
-                            onPressed: _toggleVoice,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // 可拖曳標題列
+                              MouseRegion(
+                                cursor: SystemMouseCursors.grab,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPanUpdate: (details) {
+                                    setState(() {
+                                      final curLeft = _panelPos?.dx ?? left;
+                                      final curTop = _panelPos?.dy ?? top;
+                                      _panelPos = Offset(
+                                        (curLeft + details.delta.dx).clamp(
+                                          8.0,
+                                          math.max(
+                                              8.0, maxW - panelWidth - 8.0),
+                                        ),
+                                        (curTop + details.delta.dy).clamp(
+                                          8.0,
+                                          math.max(8.0, maxH - 120.0),
+                                        ),
+                                      );
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        12, 8, 6, 8),
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .surfaceContainerHighest
+                                          .withOpacity(0.45),
+                                      borderRadius:
+                                          const BorderRadius.vertical(
+                                        top: Radius.circular(14),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.drag_indicator,
+                                            size: 16),
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.auto_awesome,
+                                            size: 16),
+                                        const SizedBox(width: 6),
+                                        const Text(
+                                          'AI 遠端助理（可拖曳移動）',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        if (state.running &&
+                                            state.status.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 8),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  state.status,
+                                                  style: const TextStyle(
+                                                      fontSize: 12),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        IconButton(
+                                          tooltip: '清空對話紀錄',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                              Icons.delete_outline,
+                                              size: 17),
+                                          onPressed: () => AiRemoteBridge
+                                              .instance
+                                              .clearHistory(_sessionId),
+                                        ),
+                                        IconButton(
+                                          tooltip: '隱藏 (${_hotkeyLabel()})',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.close,
+                                              size: 18),
+                                          onPressed: () =>
+                                              _expandedNotifier.value = false,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              // 加大可捲動的對話與結果呈現區
+                              ValueListenableBuilder<List<AiChatEntry>>(
+                                valueListenable: _historyNotifier,
+                                builder: (context, history, _) {
+                                  if (history.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight:
+                                          math.min(340.0, maxH * 0.48),
+                                    ),
+                                    child: ListView.builder(
+                                      controller: _scrollController,
+                                      shrinkWrap: true,
+                                      padding: const EdgeInsets.fromLTRB(
+                                          14, 12, 14, 4),
+                                      itemCount: history.length,
+                                      itemBuilder: (ctx, idx) =>
+                                          _buildChatBubble(ctx, history[idx]),
+                                    ),
+                                  );
+                                },
+                              ),
+
+                              const Divider(height: 1),
+
+                              // 底部輸入列（送出成功後自動清空）
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _controller,
+                                        focusNode: _focusNode,
+                                        enabled: !state.running && !_recording,
+                                        style: const TextStyle(fontSize: 14),
+                                        decoration: InputDecoration(
+                                          hintText: _recording
+                                              ? '錄音中…（${_recordSeconds}s，再按一次麥克風送出）'
+                                              : '輸入 AI 指令（Enter 送出，完成後自動清空）',
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: 10, vertical: 10),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            borderSide: BorderSide.none,
+                                          ),
+                                          filled: true,
+                                        ),
+                                        onSubmitted: (_) => _submit(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    if (!state.running)
+                                      IconButton(
+                                        tooltip:
+                                            _recording ? '停止錄音並送出' : '語音輸入',
+                                        icon: Icon(
+                                          _recording
+                                              ? Icons.mic
+                                              : Icons.mic_none,
+                                          size: 20,
+                                          color: _recording
+                                              ? Colors.redAccent
+                                              : null,
+                                        ),
+                                        onPressed: _toggleVoice,
+                                      ),
+                                    if (state.running)
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.red,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 10),
+                                        ),
+                                        onPressed: _stop,
+                                        icon: const Icon(Icons.stop, size: 16),
+                                        label: const Text('Stop'),
+                                      )
+                                    else
+                                      IconButton(
+                                        tooltip: '送出指令',
+                                        icon: const Icon(Icons.send_rounded,
+                                            size: 20),
+                                        onPressed: _recording ? null : _submit,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        if (state.running)
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.red,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                            ),
-                            onPressed: _stop,
-                            icon: const Icon(Icons.stop, size: 16),
-                            label: const Text('Stop'),
-                          )
-                        else
-                          IconButton(
-                            tooltip: 'Send',
-                            icon: const Icon(Icons.send, size: 18),
-                            onPressed: _recording ? null : _submit,
-                          ),
-                        IconButton(
-                          tooltip: '隱藏 (${_hotkeyLabel()})',
-                          icon: const Icon(Icons.close, size: 18),
-                          onPressed: () => _expandedNotifier.value = false,
-                        ),
-                      ],
-                    ),
-                    if (state.status.isNotEmpty ||
-                        state.result != null ||
-                        state.error != null) ...[
-                      const Divider(height: 10),
-                      Text(
-                        state.error != null
-                            ? '${state.status}: ${state.error}'
-                            : (state.result ?? state.status),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: state.error != null
-                              ? Colors.redAccent
-                              : Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.color,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
-          ),
-        );
-      },
+          );
+        },
       ),
     );
   }

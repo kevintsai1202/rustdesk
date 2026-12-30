@@ -9,6 +9,14 @@ import 'package:flutter_hbb/main.dart' show kWindowId;
 
 import 'ai_approval_dialog.dart';
 
+/// 對話紀錄單筆項目（使用者指令、AI 回覆或錯誤訊息）
+class AiChatEntry {
+  final String role; // 'user' | 'assistant' | 'error'
+  final String text;
+
+  const AiChatEntry({required this.role, required this.text});
+}
+
 /// 遠端視窗指令列顯示用的 AI 任務狀態
 class AiUiState {
   final bool running;
@@ -43,9 +51,32 @@ class AiRemoteBridge {
   /// 依 sessionId 儲存指令列展開狀態，供頂部工具列按鈕、右下角按鈕與快捷鍵同步切換
   final Map<String, ValueNotifier<bool>> _barExpanded = {};
 
+  /// 依 sessionId 儲存對話紀錄，支援一般聊天式多輪檢視
+  final Map<String, ValueNotifier<List<AiChatEntry>>> _history = {};
+
   /// 取得指定工作階段的狀態通知器（不存在時自動建立初始狀態）
   ValueNotifier<AiUiState> stateFor(String sessionId) =>
       _states.putIfAbsent(sessionId, () => ValueNotifier(const AiUiState()));
+
+  /// 取得指定工作階段的對話紀錄通知器
+  ValueNotifier<List<AiChatEntry>> historyFor(String sessionId) =>
+      _history.putIfAbsent(
+          sessionId, () => ValueNotifier<List<AiChatEntry>>(const []));
+
+  /// 新增一筆對話紀錄至指定工作階段
+  void appendHistory(String sessionId, AiChatEntry entry) {
+    final notifier = historyFor(sessionId);
+    notifier.value = [...notifier.value, entry];
+  }
+
+  /// 清空指定工作階段的對話紀錄與殘留狀態文字
+  void clearHistory(String sessionId) {
+    historyFor(sessionId).value = const [];
+    final current = stateFor(sessionId).value;
+    if (!current.running) {
+      stateFor(sessionId).value = const AiUiState();
+    }
+  }
 
   /// 取得指定工作階段的指令列展開狀態通知器
   ValueNotifier<bool> barExpandedFor(String sessionId) =>
@@ -64,6 +95,7 @@ class AiRemoteBridge {
   void disposeSession(String sessionId) {
     _states.remove(sessionId)?.dispose();
     _barExpanded.remove(sessionId)?.dispose();
+    _history.remove(sessionId)?.dispose();
   }
 
   /// 處理主視窗透過 DesktopMultiWindow 推播的 `kWindowEventAiState`
@@ -74,7 +106,21 @@ class AiRemoteBridge {
           : (arguments as Map).cast<String, dynamic>();
       final sessionId = json['session_id'] as String? ?? '';
       if (sessionId.isEmpty) return;
-      stateFor(sessionId).value = AiUiState.fromJson(json);
+      final next = AiUiState.fromJson(json);
+      stateFor(sessionId).value = next;
+      if (!next.running) {
+        if (next.error != null && next.error!.trim().isNotEmpty) {
+          appendHistory(
+            sessionId,
+            AiChatEntry(role: 'error', text: '${next.status}: ${next.error}'),
+          );
+        } else if (next.result != null && next.result!.trim().isNotEmpty) {
+          appendHistory(
+            sessionId,
+            AiChatEntry(role: 'assistant', text: next.result!.trim()),
+          );
+        }
+      }
     } catch (e) {
       debugPrint('Failed to parse AI state event: $e');
     }
@@ -122,12 +168,16 @@ class AiRemoteBridge {
           : (raw as Map).cast<String, dynamic>();
       final accepted = map['accepted'] == true;
       final error = map['error'] as String?;
-      if (!accepted) {
+      if (accepted) {
+        appendHistory(sessionId, AiChatEntry(role: 'user', text: prompt));
+      } else {
+        final msg = error ?? 'Failed to start AI task.';
         notifier.value = AiUiState(
           running: false,
           status: 'Rejected',
-          error: error ?? 'Failed to start AI task.',
+          error: msg,
         );
+        appendHistory(sessionId, AiChatEntry(role: 'error', text: msg));
       }
       return (accepted: accepted, error: error);
     } catch (e) {
@@ -181,12 +231,17 @@ class AiRemoteBridge {
       final accepted = map['accepted'] == true;
       final transcript = map['transcript'] as String?;
       final error = map['error'] as String?;
-      if (!accepted) {
+      if (accepted && transcript != null && transcript.trim().isNotEmpty) {
+        appendHistory(
+            sessionId, AiChatEntry(role: 'user', text: transcript.trim()));
+      } else if (!accepted) {
+        final msg = error ?? 'Failed to start voice command.';
         notifier.value = AiUiState(
           running: false,
           status: 'Speech Error',
-          error: error ?? 'Failed to start voice command.',
+          error: msg,
         );
+        appendHistory(sessionId, AiChatEntry(role: 'error', text: msg));
       }
       return (accepted: accepted, transcript: transcript, error: error);
     } catch (e) {
